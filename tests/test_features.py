@@ -1,0 +1,399 @@
+"""新增功能测试：待办、模板、天气设置、回执、日历、日志、机器人指令。"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.config import Config
+from app.service import Hub
+from app.store import Store
+from app.weather import next_daily_at
+
+TZ = ZoneInfo("Asia/Shanghai")
+
+
+class FakeApp:
+    ready = True
+
+    def __init__(self):
+        self.sent: list[tuple[str, str]] = []
+
+    async def get_token(self):
+        return "tok"
+
+    async def list_users(self, force_refresh=False):
+        return [{"userid": "a", "name": "甲"}, {"userid": "b", "name": "乙"}]
+
+    async def send_text(self, userid, content):
+        self.sent.append((userid, content))
+        return ["m1"]
+
+
+class FakeWs:
+    is_connected = True
+
+    def __init__(self):
+        self.sent = []
+        self.replies = []
+
+    async def send_message(self, userid, payload):
+        self.sent.append((userid, payload))
+
+    async def reply_stream(self, frame, req_id, content, finish=True):
+        self.replies.append(content)
+
+    async def reply_welcome(self, frame, payload):
+        self.replies.append(payload)
+
+    async def disconnect(self):
+        pass
+
+
+def _make_hub(tmp_path, **kw):
+    cfg = Config(
+        api_key="k",
+        admin_userids=("a",),
+        h5_admin_pin="654321",
+        db_path=str(tmp_path / "t.db"),
+        **kw,
+    )
+    store = Store(cfg.db_path)
+    fake_app = FakeApp()
+    fake_ws = FakeWs()
+    hub = Hub(cfg, store, fake_app, fake_ws)
+    return cfg, store, hub, fake_app, fake_ws
+
+
+def _frame(sender: str, text: str):
+    return {
+        "body": {
+            "from": {"userid": sender},
+            "chattype": "single",
+            "chatid": "",
+            "text": {"content": text},
+        }
+    }
+
+
+def test_next_daily_at():
+    now = datetime(2026, 12, 24, 8, 0, tzinfo=TZ)
+    assert next_daily_at(now, "07:30") == datetime(2026, 12, 25, 7, 30, tzinfo=TZ)
+    assert next_daily_at(now, "09:00") == datetime(2026, 12, 24, 9, 0, tzinfo=TZ)
+    now2 = datetime(2026, 12, 24, 7, 30, tzinfo=TZ)
+    assert next_daily_at(now2, "07:30") == datetime(2026, 12, 25, 7, 30, tzinfo=TZ)
+
+
+def test_store_todos_templates_audit(tmp_path):
+    store = Store(str(tmp_path / "s.db"))
+    tpls = store.list_templates()
+    assert len(tpls) >= 5 and all(t["title"] for t in tpls)
+    sys_tpl = tpls[0]
+    assert store.delete_template(int(sys_tpl["id"]), "u1", is_admin=False) is False
+    assert store.delete_template(int(sys_tpl["id"]), "u1", is_admin=True) is True
+    tid = store.add_template("自定义", "内容", "u1")
+    assert store.delete_template(tid, "u2", is_admin=False) is False
+    assert store.delete_template(tid, "u1", is_admin=False) is True
+
+    todo_id = store.add_todo(creator="u1", title="买菜", assignee_userid="u2", assignee_name="乙", due_date="2026-12-25")
+    assert store.list_todos(include_done=False)[0]["title"] == "买菜"
+    updated = store.toggle_todo(todo_id, "u2")
+    assert updated and updated["done"] == 1 and updated["done_by"] == "u2"
+    assert store.list_todos(include_done=False) == []
+    assert store.delete_todo(todo_id, "u2", is_admin=False) is False
+    assert store.delete_todo(todo_id, "u1", is_admin=False) is True
+
+    store.add_log("u1", "todo_add", "x")
+    logs = store.list_logs()
+    assert logs[0]["action"] == "todo_add"
+    store.set_setting("weather_time", "08:15")
+    assert store.get_setting("weather_time") == "08:15"
+    store.close()
+
+
+def test_store_reminder_snooze_pause_confirm(tmp_path):
+    store = Store(str(tmp_path / "s.db"))
+    future = int(time.time()) + 3600
+    rid = store.add_reminder(creator="a", target_userid="b", target_name="乙", content="x", due_at=future, repeat="daily")
+    assert store.pause_reminder(rid) is True
+    assert store.get_reminder(rid)["status"] == "paused"
+    assert store.resume_reminder(rid, future + 60) is True
+    assert store.get_reminder(rid)["status"] == "pending"
+    assert store.update_reminder(
+        rid, target_userid="b", target_name="乙", content="y", due_at=future + 120, repeat="weekly"
+    ) is True
+    row = store.get_reminder(rid)
+    assert row["content"] == "y" and row["repeat"] == "weekly"
+    token = row["confirm_token"]
+    assert token
+    store.mark_sent(rid)
+    found = store.get_by_confirm_token(token)
+    assert found and found["id"] == rid
+    assert store.mark_confirmed(rid) is True
+    assert store.mark_confirmed(rid) is False
+    store.close()
+
+
+def test_hub_weather_settings_with_fake_lookup(tmp_path, monkeypatch):
+    async def fake_lookup(session, key, keyword):
+        return "101020100", "上海"
+
+    monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+
+    async def run():
+        cfg, store, hub, _, _ = _make_hub(tmp_path, qweather_api_key="testkey", h5_base_url="https://x.test")
+        w = hub.get_weather_settings()
+        assert w["configured"] is True and w["city_name"] == "北京"
+        w2 = await hub.update_weather_settings(enabled=True, time_str="7:05", city="上海")
+        assert w2["enabled"] is True and w2["time"] == "07:05"
+        assert w2["city_name"] == "上海" and w2["city_id"] == "101020100"
+        assert w2["next_text"]
+        w3 = await hub.update_weather_settings(enabled=False, time_str="07:30", city="上海")
+        assert w3["enabled"] is False
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_bot_commands(tmp_path, monkeypatch):
+    async def fake_lookup(session, key, keyword):
+        return "101020100", "上海"
+
+    monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+
+    async def run():
+        cfg, store, hub, fake_app, fake_ws = _make_hub(tmp_path, qweather_api_key="k", h5_base_url="https://x.test")
+        await hub.on_authenticated()
+
+        # 立即单发
+        await hub.on_text(_frame("a", "发 乙 今晚不回家吃饭"))
+        assert "已发送给 乙" in fake_ws.replies[-1]
+        assert fake_app.sent[-1][0] == "b" and "今晚不回家吃饭" in fake_app.sent[-1][1]
+
+        # 立即全员通报
+        await hub.on_text(_frame("a", "通知 明天上午停水，请提前储水"))
+        assert "已向全员通报" in fake_ws.replies[-1]
+        assert fake_app.sent[-1][0] == "@all" and "明天上午停水" in fake_app.sent[-1][1]
+
+        # 定时全员通报
+        await hub.on_text(_frame("a", "通知 明天 9:00 停水检修"))
+        assert "已设置提醒" in fake_ws.replies[-1]
+        rows = store.list_pending()
+        assert len(rows) == 1 and rows[0]["target_userid"] == "@all" and rows[0]["content"] == "停水检修"
+
+        # 待办
+        await hub.on_text(_frame("a", "待办 乙 交房租"))
+        assert "已添加待办" in fake_ws.replies[-1]
+        todo = store.list_todos()[0]
+        assert todo["title"] == "交房租" and todo["assignee_name"] == "乙"
+        await hub.on_text(_frame("b", "待办列表"))
+        assert "交房租" in fake_ws.replies[-1]
+        await hub.on_text(_frame("b", "完成 1"))
+        assert "已完成待办" in fake_ws.replies[-1]
+        assert store.get_todo(1)["done"] == 1
+
+        # 周期提醒 暂停 / 恢复
+        await hub.on_text(_frame("a", "提醒 乙 每天 9:00 吃药"))
+        med = [r for r in store.list_pending() if r["content"] == "吃药"][0]
+        rid = med["id"]
+        await hub.on_text(_frame("a", f"暂停提醒 {rid}"))
+        assert store.get_reminder(rid)["status"] == "paused"
+        await hub.on_text(_frame("a", f"恢复提醒 {rid}"))
+        assert store.get_reminder(rid)["status"] == "pending"
+
+        # 稍后 10分钟：先让一条已发送提醒存在
+        rid2 = store.add_reminder(
+            creator="a", target_userid="a", target_name="甲", content="喝水",
+            due_at=int(time.time()) - 1,
+        )
+        await hub.process_due()
+        sent_row = store.get_reminder(rid2)
+        assert sent_row["status"] == "sent"
+        assert "https://x.test/c/" in fake_app.sent[-1][1]
+        await hub.on_text(_frame("a", "稍后 10分钟"))
+        assert "10 分钟后再提醒你" in fake_ws.replies[-1]
+        pending = store.list_pending(creator="a")
+        assert any(r["content"] == "喝水" and r["repeat"] is None for r in pending)
+
+        # 回执确认链接
+        token = sent_row["confirm_token"]
+        found = store.get_by_confirm_token(token)
+        assert found and found["id"] == rid2
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_h5_new_features_flow(tmp_path, monkeypatch):
+    async def fake_lookup(session, key, keyword):
+        return "101020100", "上海"
+
+    monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from app.h5 import register_h5_routes
+
+    async def run():
+        cfg = Config(
+            api_key="k",
+            admin_userids=("a",),
+            h5_admin_pin="654321",
+            h5_base_url="https://xyzs.862863.xyz",
+            qweather_api_key="testkey",
+            db_path=str(tmp_path / "h5f.db"),
+        )
+        store = Store(cfg.db_path)
+        fake_app = FakeApp()
+        fake_ws = FakeWs()
+        hub = Hub(cfg, store, fake_app, fake_ws)
+        await hub.on_authenticated()
+        application = web.Application()
+        register_h5_routes(application, cfg, hub)
+
+        async with TestClient(TestServer(application)) as client:
+            def use(token):
+                client.session.cookie_jar.clear()
+                client.session.cookie_jar.update_cookies(
+                    {"wecom_hub_session": token}, response_url=client.make_url("/")
+                )
+
+            r = await client.post("/h5/api/login", json={"userid": "a", "pin": "654321"})
+            assert r.status == 200
+            admin_token = r.cookies["wecom_hub_session"].value
+            use(admin_token)
+
+            # 即时发送：单发 + 全员
+            r = await client.post("/h5/api/send", json={"target_userid": "b", "content": "马上回家"})
+            assert r.status == 200
+            assert (await r.json())["target_name"] == "乙"
+            assert fake_app.sent[-1][0] == "b" and "甲" in fake_app.sent[-1][1]
+            r = await client.post("/h5/api/send", json={"target_userid": "@all", "content": "全员注意"})
+            assert r.status == 200 and fake_app.sent[-1][0] == "@all"
+
+            # 定时全员 + 暂停/恢复/编辑/稍后
+            due = (datetime.now(TZ) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
+            r = await client.post(
+                "/h5/api/reminders",
+                json={"target_userid": "@all", "due": due, "content": "大扫除", "repeat": "daily"},
+            )
+            assert r.status == 200
+            rid = (await r.json())["id"]
+            r = await client.post(f"/h5/api/reminders/{rid}/pause")
+            assert r.status == 200
+            r = await client.get("/h5/api/reminders")
+            rows = (await r.json())["reminders"]
+            assert len(rows) == 1 and rows[0]["status"] == "paused"
+            r = await client.post(f"/h5/api/reminders/{rid}/resume")
+            assert r.status == 200
+            new_due = (datetime.now(TZ) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
+            r = await client.post(
+                f"/h5/api/reminders/{rid}",
+                json={"target_userid": "@all", "due": new_due, "content": "大扫除改下午", "repeat": "weekly"},
+            )
+            assert r.status == 200
+            row = store.get_reminder(rid)
+            assert row["content"] == "大扫除改下午" and row["repeat"] == "weekly"
+            r = await client.post(f"/h5/api/reminders/{rid}/snooze", json={"minutes": 10})
+            assert r.status == 200
+            active = store.list_active()
+            assert any(r["content"] == "大扫除改下午" and r["repeat"] is None for r in active)
+            assert store.get_reminder(rid)["repeat"] == "weekly"
+
+            # 回执确认页（免登录）
+            rid2 = store.add_reminder(
+                creator="a", target_userid="b", target_name="乙", content="吃药",
+                due_at=int(time.time()) - 1,
+            )
+            await hub.process_due()
+            sent_row = store.get_reminder(rid2)
+            token = sent_row["confirm_token"]
+            assert "https://xyzs.862863.xyz/c/" + token in fake_app.sent[-1][1]
+            client.session.cookie_jar.clear()
+            r = await client.get(f"/c/{token}")
+            assert r.status == 200 and "已确认完成" in (await r.text())
+            assert store.get_reminder(rid2)["confirmed_at"]
+            r = await client.get(f"/c/{token}")
+            assert r.status == 200 and "已经确认过啦" in (await r.text())
+            r = await client.get("/c/not-a-token")
+            assert r.status == 404
+            use(admin_token)
+
+            # 待办
+            r = await client.post(
+                "/h5/api/todos",
+                json={"title": "买菜", "assignee_userid": "b", "due_date": "2026-12-25"},
+            )
+            assert r.status == 200
+            tid = (await r.json())["todo"]["id"]
+            r = await client.get("/h5/api/todos")
+            todos = (await r.json())["todos"]
+            assert len(todos) == 1 and todos[0]["assignee_name"] == "乙"
+            r = await client.post(f"/h5/api/todos/{tid}/toggle")
+            assert (await r.json())["todo"]["done"] is True
+            r = await client.delete(f"/h5/api/todos/{tid}")
+            assert r.status == 200
+
+            # 模板
+            r = await client.get("/h5/api/templates")
+            assert len((await r.json())["templates"]) >= 5
+            r = await client.post("/h5/api/templates", json={"title": "我的模板", "content": "模板内容"})
+            assert r.status == 200
+            tpl_id = (await r.json())["id"]
+            r = await client.delete(f"/h5/api/templates/{tpl_id}")
+            assert r.status == 200
+
+            # 日历
+            r = await client.get("/h5/api/calendar?month=2026-12")
+            assert r.status == 200
+            days = (await r.json())["days"]
+            assert days  # 有活动日期
+
+            # 操作日志（管理员）
+            r = await client.get("/h5/api/logs")
+            assert r.status == 200
+            logs = (await r.json())["logs"]
+            actions = {l["action"] for l in logs}
+            assert {"reminder_create", "broadcast", "todo_add", "template_add"} <= actions
+
+            # 天气设置
+            r = await client.get("/h5/api/weather")
+            w = (await r.json())["weather"]
+            assert w["configured"] is True and w["city_name"] == "北京"
+            r = await client.post(
+                "/h5/api/admin/weather",
+                json={"enabled": True, "time": "7:05", "city": "上海"},
+            )
+            assert r.status == 200
+            w2 = (await r.json())["weather"]
+            assert w2["time"] == "07:05" and w2["city_name"] == "上海" and w2["enabled"] is True
+            r = await client.post(
+                "/h5/api/admin/weather", json={"enabled": True, "time": "25:00", "city": "上海"}
+            )
+            assert r.status == 400
+
+            # 普通成员不能看日志 / 改天气
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "000000"})
+            assert r.status == 401
+            r = await client.post("/h5/api/admin/users/b/pin", json={"pin": "2468"})
+            assert r.status == 200
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "2468"})
+            assert r.status == 200
+            member_token = r.cookies["wecom_hub_session"].value
+            use(member_token)
+            r = await client.get("/h5/api/logs")
+            assert r.status == 403
+            r = await client.post("/h5/api/admin/weather", json={"enabled": True, "time": "07:30", "city": "上海"})
+            assert r.status == 403
+            r = await client.post("/h5/api/broadcast", json={"content": "成员也能发全员"})
+            assert r.status == 200
+
+        store.close()
+        await hub.close()
+
+    asyncio.run(run())

@@ -1,7 +1,8 @@
-"""SQLite 存储：定时提醒与 H5 独立账号。"""
+"""SQLite 存储：提醒、待办、模板、设置、操作日志与 H5 独立账号。"""
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 import threading
 import time
@@ -23,7 +24,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     status      TEXT    NOT NULL DEFAULT 'pending',
     retries     INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL,
-    sent_at     INTEGER
+    sent_at     INTEGER,
+    confirm_token TEXT,
+    confirmed_at  INTEGER,
+    nagged_at     INTEGER,
+    escalated_at  INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(status, due_at);
 
@@ -35,7 +40,58 @@ CREATE TABLE IF NOT EXISTS h5_users (
     is_admin    INTEGER NOT NULL DEFAULT 0,
     updated_at  INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS todos (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    creator       TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    assignee_userid TEXT NOT NULL DEFAULT '',
+    assignee_name TEXT NOT NULL DEFAULT '',
+    due_date      TEXT NOT NULL DEFAULT '',
+    done          INTEGER NOT NULL DEFAULT 0,
+    done_by       TEXT NOT NULL DEFAULT '',
+    done_at       INTEGER,
+    created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_todos_done ON todos(done, id);
+
+CREATE TABLE IF NOT EXISTS templates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      INTEGER NOT NULL,
+    actor   TEXT NOT NULL DEFAULT '',
+    action  TEXT NOT NULL,
+    detail  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_logs(ts);
 """
+
+_REMINDER_MIGRATIONS = {
+    "confirm_token": "ALTER TABLE reminders ADD COLUMN confirm_token TEXT",
+    "confirmed_at": "ALTER TABLE reminders ADD COLUMN confirmed_at INTEGER",
+    "nagged_at": "ALTER TABLE reminders ADD COLUMN nagged_at INTEGER",
+    "escalated_at": "ALTER TABLE reminders ADD COLUMN escalated_at INTEGER",
+}
+
+_DEFAULT_TEMPLATES = [
+    ("停水通知", "明天上午 9 点停水，请提前储水。"),
+    ("聚餐改时间", "周六家庭聚餐改到晚上 6 点，地点不变。"),
+    ("接孩子", "今天放学我去接孩子，不用等。"),
+    ("吃药提醒", "到点吃药了，别忘了。"),
+    ("交房租", "记得交房租。"),
+]
 
 
 class Store:
@@ -46,11 +102,55 @@ class Store:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            self._migrate_reminders()
+            self._seed_templates()
             self._conn.commit()
+
+    def _migrate_reminders(self) -> None:
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(reminders)").fetchall()}
+        for col, sql in _REMINDER_MIGRATIONS.items():
+            if col not in cols:
+                self._conn.execute(sql)
+
+    def _seed_templates(self) -> None:
+        row = self._conn.execute(
+            "SELECT value FROM settings WHERE key = 'templates_seeded'"
+        ).fetchone()
+        if row is not None:
+            return
+        count = self._conn.execute("SELECT COUNT(*) AS n FROM templates").fetchone()["n"]
+        if count == 0:
+            now = int(time.time())
+            for title, content in _DEFAULT_TEMPLATES:
+                self._conn.execute(
+                    "INSERT INTO templates (title, content, created_by, created_at) VALUES (?, ?, 'system', ?)",
+                    (title, content, now),
+                )
+        self._conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('templates_seeded', '1')"
+        )
 
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # ---------- 设置 ----------
+
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (key,)
+            ).fetchone()
+        return row["value"] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, str(value)),
+            )
+            self._conn.commit()
 
     # ---------- 提醒 ----------
 
@@ -70,8 +170,8 @@ class Store:
             cur = self._conn.execute(
                 """INSERT INTO reminders
                    (creator, target_userid, target_name, content, due_at, repeat,
-                    chattype, chatid, status, retries, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)""",
+                    chattype, chatid, status, retries, created_at, confirm_token)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)""",
                 (
                     creator,
                     target_userid,
@@ -82,6 +182,7 @@ class Store:
                     chattype,
                     chatid,
                     int(time.time()),
+                    secrets.token_urlsafe(12),
                 ),
             )
             self._conn.commit()
@@ -106,8 +207,23 @@ class Store:
             rows = self._conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
-    def list_recent(self, creator: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM reminders WHERE status != 'pending'"
+    def list_active(self, creator: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        """待提醒 + 已暂停的提醒（暂停的排在后面）。"""
+        sql = "SELECT * FROM reminders WHERE status IN ('pending', 'paused')"
+        params: list[Any] = []
+        if creator is not None:
+            sql += " AND creator = ?"
+            params.append(creator)
+        sql += (
+            " ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, due_at ASC, id ASC LIMIT ?"
+        )
+        params.append(limit)
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_recent(self, creator: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM reminders WHERE status NOT IN ('pending', 'paused')"
         params: list[Any] = []
         if creator is not None:
             sql += " AND creator = ?"
@@ -125,12 +241,62 @@ class Store:
             ).fetchone()
         return int(row["n"])
 
+    def update_reminder(
+        self,
+        reminder_id: int,
+        *,
+        target_userid: str,
+        target_name: str,
+        content: str,
+        due_at: int,
+        repeat: str | None,
+    ) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE reminders
+                   SET target_userid = ?, target_name = ?, content = ?, due_at = ?, repeat = ?,
+                       retries = 0
+                   WHERE id = ? AND status IN ('pending', 'paused')""",
+                (target_userid, target_name, content, due_at, repeat, reminder_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def set_due(self, reminder_id: int, due_at: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE reminders SET due_at = ?, retries = 0 WHERE id = ? AND status = 'pending'",
+                (due_at, reminder_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def pause_reminder(self, reminder_id: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE reminders SET status = 'paused' "
+                "WHERE id = ? AND status = 'pending' AND repeat IS NOT NULL AND repeat != ''",
+                (reminder_id,),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def resume_reminder(self, reminder_id: int, next_due_at: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE reminders SET status = 'pending', due_at = ?, retries = 0 "
+                "WHERE id = ? AND status = 'paused'",
+                (next_due_at, reminder_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
     def cancel_reminder(self, reminder_id: int, actor: str, is_admin: bool = False) -> bool:
         with self._lock:
             row = self._conn.execute(
                 "SELECT creator, status FROM reminders WHERE id = ?", (reminder_id,)
             ).fetchone()
-            if not row or row["status"] != "pending":
+            if not row or row["status"] not in ("pending", "paused"):
                 return False
             if not is_admin and row["creator"] != actor:
                 return False
@@ -171,6 +337,79 @@ class Store:
                     (retries, next_due_at, reminder_id),
                 )
             self._conn.commit()
+
+    # ---------- 回执确认 / 催办 ----------
+
+    def set_confirm_token(self, reminder_id: int, token: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE reminders SET confirm_token = ? WHERE id = ?", (token, reminder_id)
+            )
+            self._conn.commit()
+
+    def get_by_confirm_token(self, token: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM reminders WHERE confirm_token = ?", (token,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def mark_confirmed(self, reminder_id: int) -> bool:
+        """标记已确认；返回是否本次新确认。"""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE reminders SET confirmed_at = ? WHERE id = ? AND confirmed_at IS NULL",
+                (int(time.time()), reminder_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def unconfirmed_for_nag(self, before_ts: int, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT * FROM reminders
+                   WHERE status = 'sent' AND target_userid != '@all' AND confirmed_at IS NULL
+                     AND nagged_at IS NULL AND sent_at IS NOT NULL AND sent_at <= ?
+                   ORDER BY sent_at ASC LIMIT ?""",
+                (before_ts, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def unconfirmed_for_escalate(self, before_ts: int, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT * FROM reminders
+                   WHERE status = 'sent' AND target_userid != '@all' AND confirmed_at IS NULL
+                     AND escalated_at IS NULL AND creator != '' AND creator != target_userid
+                     AND sent_at IS NOT NULL AND sent_at <= ?
+                   ORDER BY sent_at ASC LIMIT ?""",
+                (before_ts, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_nagged(self, reminder_id: int, ts: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE reminders SET nagged_at = ? WHERE id = ?", (ts, reminder_id)
+            )
+            self._conn.commit()
+
+    def mark_escalated(self, reminder_id: int, ts: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE reminders SET escalated_at = ? WHERE id = ?", (ts, reminder_id)
+            )
+            self._conn.commit()
+
+    def latest_sent_for_target(self, userid: str, since_ts: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT * FROM reminders
+                   WHERE status = 'sent' AND target_userid = ? AND sent_at >= ?
+                   ORDER BY sent_at DESC, id DESC LIMIT 1""",
+                (userid, since_ts),
+            ).fetchone()
+        return dict(row) if row else None
 
     # ---------- H5 账号 ----------
 
@@ -228,3 +467,120 @@ class Store:
             )
             self._conn.commit()
             return cur.rowcount > 0
+
+    # ---------- 共享待办 ----------
+
+    def add_todo(
+        self,
+        *,
+        creator: str,
+        title: str,
+        assignee_userid: str = "",
+        assignee_name: str = "",
+        due_date: str = "",
+    ) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                """INSERT INTO todos
+                   (creator, title, assignee_userid, assignee_name, due_date, done, created_at)
+                   VALUES (?, ?, ?, ?, ?, 0, ?)""",
+                (creator, title, assignee_userid, assignee_name, due_date, int(time.time())),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def get_todo(self, todo_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_todos(self, include_done: bool = True) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM todos"
+        if not include_done:
+            sql += " WHERE done = 0"
+        sql += (
+            " ORDER BY done ASC, CASE WHEN due_date = '' THEN 1 ELSE 0 END, "
+            "due_date ASC, id DESC"
+        )
+        with self._lock:
+            rows = self._conn.execute(sql).fetchall()
+        return [dict(r) for r in rows]
+
+    def toggle_todo(self, todo_id: int, actor: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+            if not row:
+                return None
+            new_done = 0 if row["done"] else 1
+            now = int(time.time()) if new_done else None
+            self._conn.execute(
+                "UPDATE todos SET done = ?, done_by = ?, done_at = ? WHERE id = ?",
+                (new_done, actor if new_done else "", now, todo_id),
+            )
+            self._conn.commit()
+            updated = self._conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+        return dict(updated) if updated else None
+
+    def delete_todo(self, todo_id: int, actor: str, is_admin: bool = False) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT creator FROM todos WHERE id = ?", (todo_id,)
+            ).fetchone()
+            if not row:
+                return False
+            if not is_admin and row["creator"] != actor:
+                return False
+            self._conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
+            self._conn.commit()
+            return True
+
+    # ---------- 常用模板 ----------
+
+    def list_templates(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM templates ORDER BY id ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_template(self, title: str, content: str, created_by: str) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO templates (title, content, created_by, created_at) VALUES (?, ?, ?, ?)",
+                (title, content, created_by, int(time.time())),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def delete_template(self, template_id: int, actor: str, is_admin: bool = False) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM templates WHERE id = ?", (template_id,)
+            ).fetchone()
+            if not row:
+                return False
+            if row["created_by"] == "system":
+                if not is_admin:
+                    return False
+            elif not is_admin and row["created_by"] != actor:
+                return False
+            self._conn.execute("DELETE FROM templates WHERE id = ?", (template_id,))
+            self._conn.commit()
+            return True
+
+    # ---------- 操作日志 ----------
+
+    def add_log(self, actor: str, action: str, detail: str = "") -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO audit_logs (ts, actor, action, detail) VALUES (?, ?, ?, ?)",
+                (int(time.time()), actor, action, detail[:500]),
+            )
+            self._conn.commit()
+
+    def list_logs(self, limit: int = 80) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]

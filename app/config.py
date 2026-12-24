@@ -37,13 +37,23 @@ class Config:
     http_host: str = "0.0.0.0"
     http_port: int = 8080
     api_key: str = ""
+
+    # H5 面板
     h5_admin_pin: str = ""
     h5_session_secret: str = ""
-    # 可选：OpenAI 兼容大模型接口，用于机器人的自由问答
-    llm_api_base: str = ""
-    llm_api_key: str = ""
-    llm_model: str = ""
-    llm_system_prompt: str = "你是家庭群里的助手“小云”，回答简洁、友好，用中文。"
+    h5_base_url: str = ""
+
+    # 确认回执（提醒发出后多少分钟催办 / 通知创建者）
+    confirm_nag_minutes: int = 30
+    confirm_escalate_minutes: int = 60
+
+    # 和风天气（定时天气早报）
+    qweather_api_key: str = ""
+    qweather_city: str = "101010100"
+    qweather_city_name: str = "北京"
+    weather_time: str = "07:30"
+    weather_enabled: bool = True
+
     log_level: str = "INFO"
 
     @property
@@ -55,8 +65,8 @@ class Config:
         return bool(self.bot_id and self.bot_secret)
 
     @property
-    def llm_ready(self) -> bool:
-        return bool(self.llm_api_base and self.llm_api_key and self.llm_model)
+    def weather_ready(self) -> bool:
+        return bool(self.qweather_api_key)
 
 
 def load_config(environ: dict[str, str] | None = None) -> Config:
@@ -78,9 +88,13 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
         api_key=env.get("API_KEY", "").strip(),
         h5_admin_pin=env.get("H5_ADMIN_PIN", "").strip(),
         h5_session_secret=env.get("H5_SESSION_SECRET", "").strip(),
-        llm_api_base=env.get("LLM_API_BASE", "").strip().rstrip("/"),
-        llm_api_key=env.get("LLM_API_KEY", "").strip(),
-        llm_model=env.get("LLM_MODEL", "").strip(),
-        llm_system_prompt=env.get("LLM_SYSTEM_PROMPT", "你是家庭群里的助手“小云”，回答简洁、友好，用中文。").strip(),
+        h5_base_url=env.get("H5_BASE_URL", "").strip().rstrip("/"),
+        confirm_nag_minutes=int(env.get("CONFIRM_NAG_MINUTES", "30") or 30),
+        confirm_escalate_minutes=int(env.get("CONFIRM_ESCALATE_MINUTES", "60") or 60),
+        qweather_api_key=env.get("QWEATHER_API_KEY", "").strip(),
+        qweather_city=env.get("QWEATHER_CITY", "101010100").strip() or "101010100",
+        qweather_city_name=env.get("QWEATHER_CITY_NAME", "北京").strip() or "北京",
+        weather_time=env.get("WEATHER_TIME", "07:30").strip() or "07:30",
+        weather_enabled=_as_bool(env.get("WEATHER_ENABLED"), True),
         log_level=env.get("LOG_LEVEL", "INFO").strip().upper() or "INFO",
     )

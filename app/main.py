@@ -200,6 +200,7 @@ async def amain() -> None:
         except Exception:  # noqa: BLE001
             pass
         await app_client.close()
+        await hub.close()
         await runner.cleanup()
         store.close()
         log.info("服务已停止")

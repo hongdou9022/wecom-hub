@@ -15,6 +15,7 @@
     --primary-2: #7c3aed;
     --danger: #e5484d;
     --ok: #12a150;
+    --orange: #f59e0b;
     --border: #e5e7ef;
     --radius: 16px;
   }
@@ -32,30 +33,31 @@
   .hero {
     background: linear-gradient(135deg, var(--primary), var(--primary-2));
     color: #fff;
-    margin: 0 -14px 16px;
-    padding: 26px 22px 20px;
+    margin: 0 -14px 14px;
+    padding: 24px 20px 18px;
     border-radius: 0 0 24px 24px;
     box-shadow: 0 8px 24px rgba(79, 70, 229, .25);
   }
-  .hero-title { font-size: 24px; font-weight: 700; letter-spacing: .5px; }
+  .hero-title { font-size: 23px; font-weight: 700; letter-spacing: .5px; }
   .hero-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
-  .userbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 14px; }
+  .userbar { display: flex; align-items: center; justify-content: space-between; margin-top: 13px; font-size: 14px; }
   .userbar .who { background: rgba(255,255,255,.2); padding: 4px 12px; border-radius: 999px; }
-  .linkbtn { background: none; border: none; color: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; text-decoration: underline; opacity: .9; }
   .userbar-actions { display: flex; align-items: center; gap: 2px; }
+  .linkbtn { background: none; border: none; color: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; text-decoration: underline; opacity: .9; }
   .card {
     background: var(--card);
     border-radius: var(--radius);
-    padding: 18px;
+    padding: 16px;
     box-shadow: 0 2px 10px rgba(20, 24, 40, .05);
-    margin-bottom: 14px;
+    margin-bottom: 12px;
   }
   h2 { font-size: 17px; margin: 0 0 12px; }
-  label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
-  input[type="password"], input[type="text"], input[type="datetime-local"], select, textarea {
+  .card-title { font-size: 15px; font-weight: 700; }
+  label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 11px; }
+  input[type="password"], input[type="text"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea {
     width: 100%;
-    margin-top: 6px;
-    padding: 12px;
+    margin-top: 5px;
+    padding: 11px 12px;
     font-size: 16px;
     color: var(--text);
     background: #fafbff;
@@ -64,9 +66,10 @@
     outline: none;
     font-family: inherit;
     appearance: none;
+    min-height: 44px;
   }
   input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
-  textarea { resize: vertical; min-height: 84px; }
+  textarea { resize: vertical; min-height: 74px; }
   select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a8194' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
     background-repeat: no-repeat;
@@ -77,7 +80,7 @@
     width: 100%;
     border: none;
     border-radius: 12px;
-    padding: 13px;
+    padding: 12px;
     font-size: 16px;
     font-weight: 600;
     color: #fff;
@@ -87,92 +90,176 @@
   }
   .primary:active { transform: translateY(1px); }
   .primary:disabled { opacity: .6; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .ghost {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    font-size: 14px;
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .tabs { display: flex; gap: 6px; margin-bottom: 11px; flex-wrap: wrap; }
   .tab {
-    flex: 1 1 30%;
-    min-width: 78px;
+    flex: 1 1 18%;
+    min-width: 58px;
     border: 1px solid var(--border);
     background: var(--card);
     border-radius: 12px;
-    padding: 10px 4px;
-    font-size: 14px;
+    padding: 9px 2px;
+    font-size: 13.5px;
     color: var(--muted);
     cursor: pointer;
   }
   .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
-  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .chip {
-    border: 1px solid var(--border);
-    background: #fafbff;
-    color: var(--text);
-    border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 13px;
-    cursor: pointer;
+  .seg { display: flex; background: #eef0f7; border-radius: 11px; padding: 3px; gap: 2px; }
+  .seg > div {
+    flex: 1; text-align: center; font-size: 13px; color: var(--muted);
+    padding: 7px 2px; border-radius: 9px; font-weight: 600; cursor: pointer; user-select: none;
   }
-  .hint { font-size: 12.5px; color: var(--muted); margin: 12px 0 0; }
-  .msg { font-size: 13.5px; color: var(--danger); min-height: 20px; margin: 10px 0 0; }
+  .seg > div.on { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(20,24,40,.12); }
+  .seg.primary > div.on { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; box-shadow: none; }
+  .seg.small > div { padding: 5px 2px; font-size: 12px; }
+  .seg-row { margin-bottom: 10px; }
+  .quick-actions { display: flex; gap: 9px; margin-bottom: 11px; }
+  .quick-btn {
+    flex: 1; border-radius: 15px; padding: 11px 10px; display: flex; align-items: center; gap: 8px;
+    box-shadow: 0 2px 10px rgba(20,24,40,.05); cursor: pointer; border: none; text-align: left; font-family: inherit;
+  }
+  .quick-btn .qi { font-size: 20px; }
+  .quick-btn .qt { font-size: 13.5px; font-weight: 700; line-height: 1.2; }
+  .quick-btn .qs { font-size: 10px; margin-top: 2px; font-weight: 400; }
+  .quick-btn.primary-q { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; box-shadow: 0 5px 14px rgba(79,70,229,.28); }
+  .quick-btn.light-q { background: #fff; color: var(--text); }
+  .quick-btn.light-q .qs { color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    border: 1px solid #e4e7f1; background: #f7f8fc; color: #4b5163;
+    border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; font-family: inherit;
+  }
+  .chip:active { background: #eef2ff; color: var(--primary); }
+  .tpl-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+  .tpl-head span { font-size: 13px; color: var(--muted); }
+  .tpl-btns button { background: none; border: none; color: var(--primary); font-size: 12.5px; cursor: pointer; padding: 2px 4px; }
+  .tpl-manage { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
+  .tpl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13px; border-bottom: 1px dashed var(--border); }
+  .tpl-row:last-child { border-bottom: none; }
+  .tpl-row .tt { font-weight: 600; }
+  .tpl-row .tc { color: var(--muted); font-size: 12px; margin-top: 1px; word-break: break-word; }
+  .btn-mini {
+    border: none; border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 600;
+    background: #eef2ff; color: var(--primary); cursor: pointer; white-space: nowrap; font-family: inherit;
+  }
+  .btn-mini.plain { background: #f1f2f6; color: #5b6172; }
+  .btn-mini.warm { background: #fff3e0; color: #b45309; }
+  .btn-mini.danger { background: #fee2e2; color: #b91c1c; }
+  .btn-mini.green { background: #dcfce7; color: #166534; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+  .msg { font-size: 13px; color: var(--danger); min-height: 18px; margin: 8px 0 0; }
   .hidden { display: none !important; }
   .row { display: flex; align-items: center; gap: 10px; }
   .between { justify-content: space-between; }
-  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin: 0 0 10px; }
-  .check input { width: auto; margin: 0; }
-  .reminder {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px;
-    margin-bottom: 10px;
-    background: #fbfcff;
+  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; margin: 0 0 8px; }
+  .check input { width: auto; margin: 0; min-height: 0; }
+  .two-col { display: flex; gap: 8px; }
+  .two-col > * { flex: 1; min-width: 0; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 8px; gap: 8px; }
+  .sec-title { font-size: 14px; font-weight: 700; }
+  .remcard {
+    background: #fff; border-radius: 14px; padding: 12px;
+    box-shadow: 0 2px 10px rgba(20, 24, 40, .05); margin-bottom: 9px;
   }
-  .reminder .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; gap: 8px; }
-  .reminder .content { font-size: 15px; word-break: break-word; }
-  .reminder .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .reminder .cancel { color: var(--danger); background: none; border: none; font-size: 13px; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
-  .reminder.done { opacity: .72; background: #f7f8fb; }
-  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 20px 0; }
-  .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
-  .badge { font-size: 11px; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
-  .badge.ok { background: #dcfce7; color: #166534; }
-  .badge.no { background: #fee2e2; color: #991b1b; }
+  .remcard.paused { opacity: .78; background: #f9fafc; }
+  .rem-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+  .rem-time { font-weight: 700; color: var(--primary); font-size: 13px; }
+  .rem-content { font-size: 15px; font-weight: 600; margin-top: 4px; word-break: break-word; }
+  .rem-sub { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
+  .rem-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: var(--primary); font-weight: 600; }
+  .badge.warm { background: #fff3e0; color: #b45309; }
+  .badge.green { background: #dcfce7; color: #166534; }
+  .badge.gray { background: #f1f2f6; color: #6b7280; }
+  .badge.red { background: #fee2e2; color: #991b1b; }
+  .empty { color: var(--muted); font-size: 13.5px; text-align: center; padding: 16px 0; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
   .userrow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--border); gap: 8px; }
   .userrow:last-child { border-bottom: none; }
   .userrow .name { font-size: 15px; }
   .userrow .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .user-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .smallbtn {
-    border: 1px solid var(--primary);
-    background: #fff;
-    color: var(--primary);
-    border-radius: 10px;
-    padding: 7px 10px;
-    font-size: 13px;
-    cursor: pointer;
-    white-space: nowrap;
+    border: 1px solid var(--primary); background: #fff; color: var(--primary);
+    border-radius: 10px; padding: 7px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; font-family: inherit;
   }
   .smallbtn.plain { border-color: var(--border); color: var(--text); }
-  .user-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-  .codebox {
-    margin-top: 12px;
-    border: 1px solid #c7d2fe;
-    background: #eef2ff;
-    border-radius: 12px;
-    padding: 12px;
-    font-size: 14px;
-  }
+  .codebox { margin-top: 12px; border: 1px solid #c7d2fe; background: #eef2ff; border-radius: 12px; padding: 12px; font-size: 14px; }
   .codebox .pin { font-size: 26px; font-weight: 700; letter-spacing: 4px; color: var(--primary); margin: 4px 0; }
+  .todo-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--border); }
+  .todo-item:last-child { border-bottom: none; }
+  .cb { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid #c8cddc; flex: none; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; cursor: pointer; margin-top: 2px; background: #fff; }
+  .cb.on { background: var(--primary); border-color: var(--primary); }
+  .todo-main { flex: 1; min-width: 0; }
+  .todo-title { font-size: 15px; font-weight: 600; word-break: break-word; }
+  .todo-title.done { text-decoration: line-through; color: var(--muted); font-weight: 400; }
+  .todo-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .cal-month { font-size: 16px; font-weight: 700; }
+  .cal-nav { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .cal-nav button { background: none; border: 1px solid var(--border); border-radius: 10px; width: 30px; height: 30px; font-size: 16px; color: var(--text); cursor: pointer; }
+  .cal-nav .today-btn { width: auto; height: 30px; padding: 0 10px; font-size: 12px; color: var(--primary); border-color: #d9dcef; background: #f5f6ff; font-weight: 600; }
+  .week, .grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+  .week div { font-size: 11px; color: #9aa1b3; padding-bottom: 4px; }
+  .day { height: 42px; position: relative; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 11px; cursor: pointer; }
+  .day.dim { color: #c3c8d6; }
+  .day.today { border: 1px solid #c7d2fe; }
+  .day.selected { background: var(--primary); color: #fff; font-weight: 700; box-shadow: 0 3px 8px rgba(79,70,229,.3); }
+  .dots { display: flex; gap: 2px; height: 5px; margin-top: 1px; }
+  .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--primary); }
+  .dot.orange { background: var(--orange); }
+  .day.selected .dot { background: #fff; }
+  .ev { display: flex; gap: 9px; padding: 9px 0; border-bottom: 1px dashed var(--border); align-items: flex-start; }
+  .ev:last-child { border-bottom: none; }
+  .ev-bar { width: 3px; align-self: stretch; border-radius: 4px; background: var(--primary); flex: none; margin-top: 2px; }
+  .ev-bar.orange { background: var(--orange); }
+  .ev-bar.gray { background: #9aa1b3; }
+  .ev-main { flex: 1; min-width: 0; }
+  .ev-title { font-size: 14px; font-weight: 600; word-break: break-word; }
+  .ev-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .log-item { padding: 9px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  .log-item:last-child { border-bottom: none; }
+  .log-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+  .log-main { margin-top: 2px; }
+  .log-detail { color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-word; }
+  .editcard { background: #f7f8ff; border: 1px solid #dfe3fb; border-radius: 14px; padding: 12px; margin-bottom: 11px; }
+  .editcard h3 { margin: 0 0 9px; font-size: 14px; }
+  .mask { position: fixed; inset: 0; background: rgba(20, 24, 40, .45); z-index: 90; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 520px; background: #fff; border-radius: 18px 18px 0 0; padding: 14px 16px 22px; box-shadow: 0 -6px 24px rgba(0,0,0,.15); }
+  .sheet h3 { margin: 0 0 10px; font-size: 15px; text-align: center; }
+  .sheet button.opt { width: 100%; border: 1px solid var(--border); background: #fafbff; border-radius: 12px; padding: 12px; font-size: 15px; margin-bottom: 8px; cursor: pointer; font-family: inherit; color: var(--text); }
+  .sheet button.cancel { width: 100%; border: none; background: none; color: var(--muted); padding: 8px; font-size: 14px; cursor: pointer; }
   .toast {
     position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%) translateY(20px);
     background: rgba(31, 36, 48, .92); color: #fff; padding: 10px 18px; border-radius: 999px;
-    font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s ease; max-width: 88vw; text-align: center;
-    z-index: 99;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s ease; max-width: 88vw; text-align: center; z-index: 99;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .quick-todo-form { display: flex; gap: 8px; margin-bottom: 10px; }
+  .quick-todo-form input { margin-top: 0; }
+  .quick-todo-form button { flex: none; margin-top: 0; width: auto; padding: 0 16px; }
+  .weather-state { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.6; }
+  .weather-state b { color: var(--primary); }
+  @media (min-width: 560px) {
+    .wrap { padding: 0 18px 36px; }
+    .hero { margin: 0 -18px 16px; border-radius: 0 0 28px 28px; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="hero">
     <div class="hero-title">☁️ 小云助手</div>
-    <div class="hero-sub">家庭通知 · 定时提醒</div>
+    <div class="hero-sub">家庭通知 · 定时提醒 · 共享待办</div>
     <div id="userBar" class="userbar hidden">
       <span class="who">👤 <span id="userName"></span><span id="adminBadge" class="hidden"> · 管理员</span></span>
       <span class="userbar-actions">
@@ -184,10 +271,10 @@
 
   <section id="loginView" class="card hidden">
     <h2>进入面板</h2>
-    <label>我是谁
+    <label class="field">我是谁
       <select id="loginUser"></select>
     </label>
-    <label>个人登录码
+    <label class="field">个人登录码
       <input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="输入管理员给你的登录码">
     </label>
     <button id="loginBtn" class="primary">进入</button>
@@ -196,98 +283,265 @@
   </section>
 
   <section id="appView" class="hidden">
-    <nav class="tabs">
-      <button class="tab active" data-tab="remind">⏰ 发提醒</button>
-      <button class="tab" data-tab="notify">📢 全员通知</button>
-      <button class="tab" data-tab="list">📋 待提醒</button>
-      <button class="tab hidden" id="adminTabBtn" data-tab="admin">👥 成员</button>
+    <nav class="tabs" id="mainTabs">
+      <button class="tab active" data-tab="send">发送</button>
+      <button class="tab" data-tab="todo">待办</button>
+      <button class="tab" data-tab="calendar">日历</button>
+      <button class="tab" data-tab="history">记录</button>
+      <button class="tab hidden" id="adminTabBtn" data-tab="admin">成员</button>
     </nav>
 
     <div id="pinCard" class="card hidden">
       <div class="row between">
-        <h2>🔑 修改我的登录码</h2>
+        <h2 style="margin:0;">🔑 修改我的登录码</h2>
         <button id="pinClose" class="linkbtn" style="color: var(--muted)">关闭</button>
       </div>
-      <label>原登录码
+      <label class="field">原登录码
         <input id="oldPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
       </label>
-      <label>新登录码（4–8 位数字）
+      <label class="field">新登录码（4–8 位数字）
         <input id="newPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="设一个好记的">
       </label>
-      <label>再输一遍新登录码
+      <label class="field">再输一遍新登录码
         <input id="newPin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
       </label>
       <button id="pinSave" class="primary">保存新登录码</button>
       <p id="pinMsg" class="msg"></p>
     </div>
 
-    <div id="tab-remind" class="card">
-      <label>提醒谁
-        <select id="rTarget"></select>
-      </label>
-      <label>时间
-        <input id="rTime" type="datetime-local">
-      </label>
-      <label>重复
-        <select id="rRepeat">
-          <option value="">不重复</option>
-          <option value="daily">每天</option>
-          <option value="weekly">每周</option>
-          <option value="monthly">每月</option>
-          <option value="workdays">工作日（周一至周五）</option>
-        </select>
-      </label>
-      <label>提醒内容
-        <textarea id="rContent" maxlength="500" rows="3" placeholder="例如：记得带钥匙 / 交房租"></textarea>
-      </label>
-      <button id="rSubmit" class="primary">设置提醒</button>
-      <div class="quick">
-        <button class="chip" data-quick="hour">1 小时后</button>
-        <button class="chip" data-quick="tonight">今晚 20:00</button>
-        <button class="chip" data-quick="tomorrow9">明天 9:00</button>
-        <button class="chip" data-quick="nextmonday9">下周一 9:00</button>
+    <!-- ============ 发送 ============ -->
+    <div id="tab-send">
+      <div class="quick-actions">
+        <button class="quick-btn primary-q" id="quickNow">
+          <span class="qi">📤</span>
+          <span><div class="qt">立即发送</div><div class="qs">选人 / 全员，马上送达</div></span>
+        </button>
+        <button class="quick-btn light-q" id="quickTodo">
+          <span class="qi">✅</span>
+          <span><div class="qt">记待办</div><div class="qs">全家人共享清单</div></span>
+        </button>
       </div>
-      <p class="hint">到点后，小云助手会把提醒推送给对方的企业微信 / 微信。</p>
-    </div>
 
-    <div id="tab-notify" class="card hidden">
-      <label>通报内容
-        <textarea id="nContent" maxlength="1000" rows="4" placeholder="例如：明天上午 9 点停水，请提前储水"></textarea>
-      </label>
-      <button id="nSubmit" class="primary">发送给所有人</button>
-      <p class="hint">会以「📢 全员通报（来自 你的名字）」发给所有成员（微信插件也能收到）。</p>
-    </div>
+      <div class="card" id="sendCard">
+        <div class="seg seg-row" id="sendTypeSeg">
+          <div class="on" data-type="remind">⏰ 提醒</div>
+          <div data-type="all">📢 全员通知</div>
+        </div>
+        <div class="seg primary small seg-row" id="sendModeSeg">
+          <div data-mode="now">立即发送</div>
+          <div class="on" data-mode="later">定时发送</div>
+        </div>
 
-    <div id="tab-list" class="card hidden">
-      <div class="row between">
-        <h2>待提醒事项</h2>
-        <button id="refreshBtn" class="linkbtn" style="color: var(--primary)">刷新</button>
+        <label class="field" id="targetWrap">提醒谁
+          <select id="rTarget"></select>
+        </label>
+        <label class="field">内容
+          <textarea id="rContent" maxlength="1000" rows="3" placeholder="写点什么…"></textarea>
+        </label>
+        <div class="two-col" id="scheduleWrap">
+          <label class="field">时间
+            <input id="rTime" type="datetime-local">
+          </label>
+          <label class="field">重复
+            <select id="rRepeat">
+              <option value="">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+              <option value="workdays">工作日</option>
+            </select>
+          </label>
+        </div>
+        <button id="rSubmit" class="primary">设置定时提醒</button>
+
+        <div class="tpl-head">
+          <span>常用模板</span>
+          <span class="tpl-btns">
+            <button id="saveTplBtn">＋ 存为模板</button>
+            <button id="manageTplBtn">管理</button>
+          </span>
+        </div>
+        <div id="tplChips" class="chips"></div>
+        <div id="tplManage" class="tpl-manage hidden"></div>
       </div>
-      <label id="allWrap" class="check hidden"><input id="showAll" type="checkbox"> 查看全部成员的提醒（管理员）</label>
+
+      <div class="sec-head">
+        <span class="sec-title">待提醒事项 <span id="remCount" class="muted" style="font-weight:400;"></span></span>
+        <label id="allWrap" class="check hidden" style="margin:0;"><input id="showAll" type="checkbox"> 看全部成员</label>
+      </div>
+      <div id="editCard" class="editcard hidden">
+        <h3>编辑提醒 <span id="editTitleId" class="muted" style="font-weight:400;"></span></h3>
+        <label class="field">对象
+          <select id="eTarget"></select>
+        </label>
+        <div class="two-col">
+          <label class="field">时间
+            <input id="eTime" type="datetime-local">
+          </label>
+          <label class="field">重复
+            <select id="eRepeat">
+              <option value="">不重复</option>
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+              <option value="workdays">工作日</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">内容
+          <textarea id="eContent" maxlength="500" rows="2"></textarea>
+        </label>
+        <div class="row">
+          <button id="editSave" class="primary" style="margin:0;">保存</button>
+          <button id="editCancel" class="ghost" style="margin:0;">取消</button>
+        </div>
+        <p id="editMsg" class="msg"></p>
+      </div>
       <div id="reminderList"></div>
-      <div id="historyWrap" class="hidden">
-        <h2 style="margin-top:16px;font-size:15px;color:var(--muted)">最近记录</h2>
-        <div id="historyList"></div>
+    </div>
+
+    <!-- ============ 待办 ============ -->
+    <div id="tab-todo" class="hidden">
+      <div class="card">
+        <h2>添加待办</h2>
+        <form id="todoForm" class="quick-todo-form">
+          <input id="todoTitle" type="text" maxlength="200" placeholder="例如：买菜 / 交房租">
+          <button type="submit" class="primary" style="width:auto;padding:0 16px;margin:0;">添加</button>
+        </form>
+        <div class="two-col">
+          <label class="field">指派给
+            <select id="todoAssignee"></select>
+          </label>
+          <label class="field">日期（可选）
+            <input id="todoDue" type="date">
+          </label>
+        </div>
+        <p class="hint">待办全家共享，所有人可见；机器人也能用 `待办 买菜`、`完成 1` 操作。</p>
+      </div>
+      <div class="card">
+        <div class="sec-head" style="margin-top:0;">
+          <span class="card-title">未完成 <span id="todoOpenCount" class="muted" style="font-weight:400;"></span></span>
+        </div>
+        <div id="todoList"></div>
+      </div>
+      <div class="card">
+        <div class="sec-head" style="margin-top:0;">
+          <span class="card-title">已完成</span>
+        </div>
+        <div id="todoDoneList"></div>
       </div>
     </div>
 
-    <div id="tab-admin" class="card hidden">
-      <h2>成员与登录码</h2>
-      <div id="userList"></div>
-      <div id="pinResult" class="codebox hidden"></div>
-      <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。可随机生成，也可自定义 4–8 位数字；重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
+    <!-- ============ 日历 ============ -->
+    <div id="tab-calendar" class="hidden">
+      <div class="card">
+        <div class="cal-head">
+          <div class="cal-month" id="calTitle"></div>
+          <div class="cal-nav">
+            <button id="calPrev" type="button" aria-label="上个月">‹</button>
+            <button id="calToday" class="today-btn" type="button">今天</button>
+            <button id="calNext" type="button" aria-label="下个月">›</button>
+          </div>
+        </div>
+        <div class="week"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
+        <div class="grid" id="calGrid"></div>
+        <label id="calAllWrap" class="check hidden" style="margin:10px 0 0;"><input id="calAll" type="checkbox"> 查看全部成员的提醒</label>
+      </div>
+      <div class="card">
+        <div class="sec-head" style="margin-top:0;">
+          <span class="card-title" id="calDayTitle">今日事项</span>
+        </div>
+        <div id="calEvents"></div>
+      </div>
+    </div>
+
+    <!-- ============ 记录 ============ -->
+    <div id="tab-history" class="hidden">
+      <div class="card">
+        <div class="seg small seg-row" id="historySeg">
+          <div class="on" data-htab="history">提醒记录</div>
+          <div data-htab="logs" id="logsSegBtn" class="hidden">操作日志</div>
+        </div>
+        <div id="historyPane">
+          <label id="hAllWrap" class="check hidden"><input id="hShowAll" type="checkbox"> 查看全部成员的记录</label>
+          <div id="historyList"></div>
+        </div>
+        <div id="logsPane" class="hidden">
+          <div id="logList"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 成员 / 管理员 ============ -->
+    <div id="tab-admin" class="hidden">
+      <div class="card">
+        <h2>成员与登录码</h2>
+        <div id="userList"></div>
+        <div id="pinResult" class="codebox hidden"></div>
+        <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。可随机生成，也可自定义 4–8 位数字；重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
+      </div>
+      <div class="card">
+        <h2>☀️ 天气早报</h2>
+        <label class="check"><input id="wEnabled" type="checkbox"> 每天定时向全员发送天气早报</label>
+        <div class="two-col">
+          <label class="field">发送时间
+            <input id="wTime" type="time" value="07:30">
+          </label>
+          <label class="field">城市
+            <input id="wCity" type="text" maxlength="20" placeholder="例如：北京">
+          </label>
+        </div>
+        <button id="wSave" class="primary">保存天气设置</button>
+        <p id="wHint" class="weather-state"></p>
+        <p id="wMsg" class="msg"></p>
+      </div>
     </div>
   </section>
 
   <footer class="foot">小云助手 · 仅限家庭成员使用</footer>
 </div>
+
+<div id="snoozeMask" class="mask hidden">
+  <div class="sheet">
+    <h3>⏰ 稍后提醒</h3>
+    <button class="opt" data-min="10">10 分钟后</button>
+    <button class="opt" data-min="60">1 小时后</button>
+    <button class="opt" data-min="tomorrow">明天 09:00</button>
+    <button class="cancel" id="snoozeCancel">取消</button>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 
 <script>
 (function () {
-  var state = { user: null, members: [], reminders: [], history: [], h5users: [] };
+  var state = {
+    user: null,
+    members: [],
+    reminders: [],
+    history: [],
+    todos: [],
+    templates: [],
+    h5users: [],
+    weather: null,
+    logs: [],
+    sendType: 'remind',
+    sendMode: 'later',
+    editId: null,
+    snoozeId: null,
+    tplManage: false,
+    calMonth: '',
+    calDay: '',
+    calDays: {},
+    calAll: false,
+    historyTab: 'history'
+  };
 
   function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
   function show(el, visible) { el.classList.toggle('hidden', !visible); }
   function toast(msg) {
     var t = $('toast');
@@ -299,6 +553,9 @@
   function pad(n) { return String(n).padStart(2, '0'); }
   function toLocalInput(d) {
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function toDateStr(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
   function api(path, options) {
     options = options || {};
@@ -315,35 +572,54 @@
       });
     });
   }
-
   function defaultTime() {
     var d = new Date(Date.now() + 3600 * 1000);
     d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
     return toLocalInput(d);
   }
 
-  function fillSelect(select, members, currentUid, withAll) {
+  function nameOf(uid) {
+    var m = state.members.find(function (x) { return x.userid === uid; });
+    return m ? m.name : uid;
+  }
+
+  function memberOptions(select, opts) {
+    opts = opts || {};
     select.innerHTML = '';
-    if (withAll) {
+    if (opts.includeAll) {
       var allOpt = document.createElement('option');
       allOpt.value = '@all';
       allOpt.textContent = '📢 全员';
       select.appendChild(allOpt);
     }
-    members.forEach(function (m) {
+    if (opts.includeNone) {
+      var noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = '不指派（全家共享）';
+      select.appendChild(noneOpt);
+    }
+    state.members.forEach(function (m) {
       var opt = document.createElement('option');
       opt.value = m.userid;
-      opt.textContent = (m.userid === currentUid) ? (m.name + '（我自己）') : m.name;
+      opt.textContent = (opts.markSelf && state.user && m.userid === state.user.userid) ? (m.name + '（我自己）') : m.name;
       select.appendChild(opt);
     });
   }
+
+  // ---------- 登录 ----------
 
   function showAdminUI(isAdmin) {
     show($('adminTabBtn'), isAdmin);
     show($('allWrap'), isAdmin);
     show($('adminBadge'), isAdmin);
+    show($('calAllWrap'), isAdmin);
+    show($('hAllWrap'), isAdmin);
+    show($('logsSegBtn'), isAdmin);
     if (!isAdmin) {
       $('showAll').checked = false;
+      $('calAll').checked = false;
+      $('hShowAll').checked = false;
+      state.calAll = false;
     }
   }
 
@@ -356,12 +632,24 @@
     show($('pinCard'), false);
     $('pinResult').classList.add('hidden');
     showAdminUI(user.is_admin);
-    fillSelect($('rTarget'), state.members, user.userid, true);
+    memberOptions($('rTarget'), { includeAll: true, markSelf: true });
     $('rTarget').value = user.userid;
     $('rTime').value = defaultTime();
     $('rRepeat').value = '';
+    memberOptions($('eTarget'), { includeAll: true });
+    memberOptions($('todoAssignee'), { includeNone: true });
+    state.sendType = 'remind';
+    state.sendMode = 'later';
+    state.editId = null;
+    show($('editCard'), false);
+    updateSendForm();
+    loadTemplates();
     loadList();
-    if (user.is_admin) loadAdminUsers();
+    if (user.is_admin) {
+      loadWeather();
+      loadAdminUsers();
+    }
+    switchTab('send');
   }
 
   function showLogin(msg) {
@@ -369,17 +657,22 @@
     show($('userBar'), false);
     show($('appView'), false);
     show($('loginView'), true);
-    if (msg) $('loginMsg').textContent = msg;
+    if (msg) $('loginMsg').textContent = msg; else $('loginMsg').textContent = '';
     $('loginBtn').disabled = false;
   }
 
   function loadMembers() {
     return api('/h5/api/members').then(function (data) {
       state.members = data.members || [];
-      fillSelect($('loginUser'), state.members, null, false);
-    }).catch(function (e) {
-      $('loginMsg').textContent = e.message;
-    });
+      var loginSel = $('loginUser');
+      loginSel.innerHTML = '';
+      state.members.forEach(function (m) {
+        var opt = document.createElement('option');
+        opt.value = m.userid;
+        opt.textContent = m.name;
+        loginSel.appendChild(opt);
+      });
+    }).catch(function (e) { $('loginMsg').textContent = e.message; });
   }
 
   function loadSession() {
@@ -402,110 +695,537 @@
       .catch(function (e) { $('loginMsg').textContent = e.message; $('loginBtn').disabled = false; });
   }
 
-  function submitReminder() {
+  // ---------- 发送页 ----------
+
+  function updateSendForm() {
+    var isAll = state.sendType === 'all';
+    var isNow = state.sendMode === 'now';
+    document.querySelectorAll('#sendTypeSeg > div').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.type === state.sendType);
+    });
+    document.querySelectorAll('#sendModeSeg > div').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.mode === state.sendMode);
+    });
+    show($('targetWrap'), !isAll);
+    show($('scheduleWrap'), !isNow);
+    var label = '';
+    if (isNow) label = isAll ? '📢 立即全员通报' : '📤 立即发送';
+    else label = isAll ? '设置定时全员通报' : '设置定时提醒';
+    $('rSubmit').textContent = label;
+    $('rContent').placeholder = isAll ? '例如：明天上午 9 点停水，请提前储水' : '例如：记得带钥匙 / 交房租';
+    if (isAll) {
+      $('tplChips').dataset.all = '1';
+    } else {
+      delete $('tplChips').dataset.all;
+    }
+  }
+
+  function submitSend() {
     var content = $('rContent').value.trim();
+    if (!content) { toast('请填写内容'); $('rContent').focus(); return; }
+    var isAll = state.sendType === 'all';
+    var isNow = state.sendMode === 'now';
+    var target = '@all';
+    if (!isAll) {
+      target = $('rTarget').value || state.user.userid;
+      if (target === '@all') isAll = true;
+    }
+    var btn = $('rSubmit');
+    btn.disabled = true;
+    if (isNow) {
+      api('/h5/api/send', { method: 'POST', body: JSON.stringify({ target_userid: target, content: content }) })
+        .then(function (data) {
+          btn.disabled = false;
+          toast('✅ 已发送给 ' + data.target_name);
+          $('rContent').value = '';
+          if (state.user.is_admin) loadLogs();
+          loadHistory();
+        })
+        .catch(function (e) { btn.disabled = false; toast(e.message); });
+      return;
+    }
     var due = $('rTime').value;
-    if (!due) { toast('请选择时间'); return; }
-    if (!content) { toast('请填写提醒内容'); return; }
-    $('rSubmit').disabled = true;
+    if (!due) { btn.disabled = false; toast('请选择时间'); return; }
     api('/h5/api/reminders', {
       method: 'POST',
       body: JSON.stringify({
-        target_userid: $('rTarget').value,
+        target_userid: target,
         due: due,
         content: content,
         repeat: $('rRepeat').value
       })
     }).then(function (data) {
-      toast('已设置提醒 #' + data.id + '，' + data.due_text);
+      btn.disabled = false;
+      toast('✅ 已设置 #' + data.id + '，' + data.due_text);
       $('rContent').value = '';
       $('rRepeat').value = '';
-      $('rSubmit').disabled = false;
-    }).catch(function (e) { toast(e.message); $('rSubmit').disabled = false; });
+      loadList();
+      if (state.user.is_admin) loadLogs();
+    }).catch(function (e) { btn.disabled = false; toast(e.message); });
   }
 
-  function submitBroadcast() {
-    var content = $('nContent').value.trim();
-    if (!content) { toast('请填写通报内容'); return; }
-    $('nSubmit').disabled = true;
-    api('/h5/api/broadcast', { method: 'POST', body: JSON.stringify({ content: content }) })
-      .then(function () {
-        toast('已发送给所有人');
-        $('nContent').value = '';
-        $('nSubmit').disabled = false;
-      })
-      .catch(function (e) { toast(e.message); $('nSubmit').disabled = false; });
-  }
+  // ---------- 待提醒列表 ----------
 
-  function renderReminderCard(r, done) {
-    var div = document.createElement('div');
-    div.className = 'reminder' + (done ? ' done' : '');
-    var top = document.createElement('div');
-    top.className = 'top';
-    var left = document.createElement('span');
-    left.textContent = '#' + r.id + ' · ' + r.due_text + (r.repeat_label ? ' · ' + r.repeat_label : '');
-    top.appendChild(left);
-    if (!done) {
-      var btn = document.createElement('button');
-      btn.className = 'cancel';
-      btn.textContent = '取消';
-      btn.onclick = function () { cancelReminder(r.id); };
-      top.appendChild(btn);
-    }
-    var content = document.createElement('div');
-    content.className = 'content';
-    content.textContent = (r.target_name ? '提醒 ' + r.target_name + '：' : '') + r.content;
-    div.appendChild(top);
-    div.appendChild(content);
-    var isAllView = $('showAll').checked;
-    if (done) {
-      var statusMap = { sent: '已发送', cancelled: '已取消', failed: '发送失败' };
-      var sub = document.createElement('div');
-      sub.className = 'sub';
-      sub.textContent = (statusMap[r.status] || r.status) + ' · 来自 ' + r.creator_name;
-      div.appendChild(sub);
-    } else if (isAllView || r.creator_name) {
-      var sub2 = document.createElement('div');
-      sub2.className = 'sub';
-      sub2.textContent = '创建者：' + r.creator_name;
-      div.appendChild(sub2);
-    }
-    return div;
-  }
-
-  function renderList() {
+  function renderReminders() {
     var box = $('reminderList');
     box.innerHTML = '';
+    $('remCount').textContent = state.reminders.length ? '· ' + state.reminders.length : '';
     if (!state.reminders.length) {
-      box.innerHTML = '<div class="empty">还没有待提醒的事项</div>';
-    } else {
-      state.reminders.forEach(function (r) { box.appendChild(renderReminderCard(r, false)); });
+      box.innerHTML = '<div class="card empty">还没有待提醒的事项，上面发一条吧～</div>';
+      return;
     }
-    var hbox = $('historyList');
-    hbox.innerHTML = '';
-    if (state.history.length) {
-      state.history.slice(0, 12).forEach(function (r) { hbox.appendChild(renderReminderCard(r, true)); });
-      show($('historyWrap'), true);
-    } else {
-      show($('historyWrap'), false);
-    }
+    var isAllView = $('showAll').checked;
+    state.reminders.forEach(function (r) {
+      var div = document.createElement('div');
+      div.className = 'remcard' + (r.status === 'paused' ? ' paused' : '');
+      var badges = '';
+      if (r.status === 'paused') badges += '<span class="badge gray">⏸ 已暂停</span>';
+      if (r.repeat_label) badges += ' <span class="badge warm">' + esc(r.repeat_label) + '</span>';
+      var actions = '';
+      if (r.status === 'pending') actions += '<button class="btn-mini" data-act="snooze" data-id="' + r.id + '">稍后</button>';
+      actions += '<button class="btn-mini plain" data-act="edit" data-id="' + r.id + '">编辑</button>';
+      if (r.status === 'pending' && r.repeat) actions += '<button class="btn-mini plain" data-act="pause" data-id="' + r.id + '">暂停</button>';
+      if (r.status === 'paused') actions += '<button class="btn-mini green" data-act="resume" data-id="' + r.id + '">恢复</button>';
+      actions += '<button class="btn-mini danger" data-act="cancel" data-id="' + r.id + '">取消</button>';
+      div.innerHTML =
+        '<div class="rem-top"><span class="rem-time">⏰ ' + esc(r.due_text) + '</span><span>' + badges + '</span></div>' +
+        '<div class="rem-content">' + esc(r.content) + '</div>' +
+        '<div class="rem-sub">→ ' + esc(r.target_name) + ' · 创建者：' + esc(r.creator_name) +
+        (isAllView && r.creator !== state.user.userid ? '' : '') + '</div>' +
+        '<div class="rem-actions">' + actions + '</div>';
+      box.appendChild(div);
+    });
   }
 
   function loadList() {
-    var q = ($('showAll').checked) ? '?all=1' : '';
-    var p1 = api('/h5/api/reminders' + q).then(function (data) { state.reminders = data.reminders || []; });
-    var p2 = api('/h5/api/history' + q).then(function (data) { state.history = data.history || []; });
-    return Promise.all([p1, p2]).then(renderList).catch(function (e) {
+    var q = ($('showAll').checked && state.user && state.user.is_admin) ? '?all=1' : '';
+    return api('/h5/api/reminders' + q).then(function (data) {
+      state.reminders = data.reminders || [];
+      renderReminders();
+    }).catch(function (e) {
       if (e.status === 401) showLogin('登录已过期，请重新登录');
     });
   }
 
-  function cancelReminder(id) {
-    api('/h5/api/reminders/' + id, { method: 'DELETE' }).then(function () {
-      toast('已取消提醒 #' + id);
+  function handleReminderAction(e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var act = btn.dataset.act;
+    var id = parseInt(btn.dataset.id, 10);
+    var row = state.reminders.find(function (x) { return x.id === id; });
+    if (act === 'snooze') {
+      state.snoozeId = id;
+      show($('snoozeMask'), true);
+      return;
+    }
+    if (act === 'edit') {
+      if (!row) return;
+      state.editId = id;
+      $('editTitleId').textContent = '#' + id;
+      memberOptions($('eTarget'), { includeAll: true });
+      $('eTarget').value = row.target_userid;
+      $('eTime').value = toLocalInput(new Date(row.due_at * 1000));
+      $('eRepeat').value = row.repeat || '';
+      $('eContent').value = row.content;
+      $('editMsg').textContent = '';
+      show($('editCard'), true);
+      $('editCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (act === 'pause' || act === 'resume') {
+      api('/h5/api/reminders/' + id + '/' + act, { method: 'POST', body: '{}' })
+        .then(function (data) { toast(data.message || '已更新'); loadList(); loadHistory(); if (state.user.is_admin) loadLogs(); })
+        .catch(function (err) { toast(err.message); });
+      return;
+    }
+    if (act === 'cancel') {
+      if (!confirm('取消提醒 #' + id + '？')) return;
+      api('/h5/api/reminders/' + id, { method: 'DELETE' })
+        .then(function () { toast('已取消提醒 #' + id); loadList(); loadHistory(); if (state.user.is_admin) loadLogs(); })
+        .catch(function (err) { toast(err.message); });
+    }
+  }
+
+  function saveEdit() {
+    if (!state.editId) return;
+    var content = $('eContent').value.trim();
+    var due = $('eTime').value;
+    if (!due) { $('editMsg').textContent = '请选择时间'; return; }
+    if (!content) { $('editMsg').textContent = '请填写内容'; return; }
+    $('editSave').disabled = true;
+    api('/h5/api/reminders/' + state.editId, {
+      method: 'POST',
+      body: JSON.stringify({
+        target_userid: $('eTarget').value,
+        due: due,
+        content: content,
+        repeat: $('eRepeat').value
+      })
+    }).then(function (data) {
+      $('editSave').disabled = false;
+      state.editId = null;
+      show($('editCard'), false);
+      toast('✅ 已保存，时间 ' + data.due_text);
       loadList();
+      if (state.user.is_admin) loadLogs();
+    }).catch(function (e) { $('editSave').disabled = false; $('editMsg').textContent = e.message; });
+  }
+
+  function chooseSnooze(minutesOption) {
+    var id = state.snoozeId;
+    show($('snoozeMask'), false);
+    if (!id) return;
+    var minutes = 10;
+    if (minutesOption === 'tomorrow') {
+      var t = new Date();
+      t.setDate(t.getDate() + 1);
+      t.setHours(9, 0, 0, 0);
+      minutes = Math.max(1, Math.round((t.getTime() - Date.now()) / 60000));
+    } else {
+      minutes = parseInt(minutesOption, 10) || 10;
+    }
+    api('/h5/api/reminders/' + id + '/snooze', { method: 'POST', body: JSON.stringify({ minutes: minutes }) })
+      .then(function () { toast('⏰ 已稍后提醒'); loadList(); loadHistory(); if (state.user.is_admin) loadLogs(); })
+      .catch(function (e) { toast(e.message); });
+  }
+
+  // ---------- 常用模板 ----------
+
+  function loadTemplates() {
+    return api('/h5/api/templates').then(function (data) {
+      state.templates = data.templates || [];
+      renderTemplates();
+    }).catch(function () {});
+  }
+
+  function renderTemplates() {
+    var chips = $('tplChips');
+    chips.innerHTML = '';
+    if (!state.templates.length) {
+      chips.innerHTML = '<span class="hint" style="margin:0;">暂无模板，写内容后可点「存为模板」</span>';
+    }
+    state.templates.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = t.title;
+      b.onclick = function () { $('rContent').value = t.content; $('rContent').focus(); };
+      chips.appendChild(b);
+    });
+    var box = $('tplManage');
+    box.innerHTML = '';
+    if (!state.tplManage) { show(box, false); return; }
+    show(box, true);
+    if (!state.templates.length) {
+      box.innerHTML = '<div class="hint" style="margin:0;">还没有模板</div>';
+      return;
+    }
+    state.templates.forEach(function (t) {
+      var row = document.createElement('div');
+      row.className = 'tpl-row';
+      row.innerHTML =
+        '<div><div class="tt">' + esc(t.title) + ' <span class="muted" style="font-weight:400;">· ' + esc(t.created_by_name) + '</span></div>' +
+        '<div class="tc">' + esc(t.content) + '</div></div>' +
+        '<button class="btn-mini danger" data-tpl-del="' + t.id + '">删除</button>';
+      box.appendChild(row);
+    });
+  }
+
+  function saveTemplate() {
+    var content = $('rContent').value.trim();
+    if (!content) { toast('先把要保存的内容写在「内容」里'); $('rContent').focus(); return; }
+    var title = (prompt('模板名称（最多 30 字）：', '') || '').trim();
+    if (!title) return;
+    api('/h5/api/templates', { method: 'POST', body: JSON.stringify({ title: title, content: content }) })
+      .then(function () { toast('✅ 已存为模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
+      .catch(function (e) { toast(e.message); });
+  }
+
+  // ---------- 待办 ----------
+
+  function renderTodos() {
+    var open = state.todos.filter(function (t) { return !t.done; });
+    var done = state.todos.filter(function (t) { return t.done; });
+    $('todoOpenCount').textContent = '· ' + open.length;
+    var box = $('todoList');
+    box.innerHTML = '';
+    if (!open.length) box.innerHTML = '<div class="empty">没有未完成的待办 🎉</div>';
+    open.forEach(function (t) { box.appendChild(todoNode(t)); });
+    var dbox = $('todoDoneList');
+    dbox.innerHTML = '';
+    if (!done.length) dbox.innerHTML = '<div class="empty">暂无已完成记录</div>';
+    done.forEach(function (t) { dbox.appendChild(todoNode(t)); });
+  }
+
+  function todoNode(t) {
+    var div = document.createElement('div');
+    div.className = 'todo-item';
+    var cb = document.createElement('div');
+    cb.className = 'cb' + (t.done ? ' on' : '');
+    cb.textContent = t.done ? '✓' : '';
+    cb.setAttribute('data-todo-toggle', t.id);
+    cb.onclick = function () { toggleTodo(t.id); };
+    var main = document.createElement('div');
+    main.className = 'todo-main';
+    var title = document.createElement('div');
+    title.className = 'todo-title' + (t.done ? ' done' : '');
+    title.textContent = t.title;
+    var meta = document.createElement('div');
+    meta.className = 'todo-meta';
+    var parts = [];
+    if (t.assignee_name) parts.push('指派：' + t.assignee_name);
+    else parts.push('全家共享');
+    if (t.due_date) parts.push('📅 ' + t.due_date);
+    parts.push('创建：' + t.creator_name);
+    if (t.done && t.done_by_name) parts.push('完成：' + t.done_by_name);
+    meta.textContent = parts.join(' · ');
+    main.appendChild(title);
+    main.appendChild(meta);
+    var del = document.createElement('button');
+    del.className = 'btn-mini plain';
+    del.textContent = '删除';
+    del.onclick = function () {
+      if (!confirm('删除待办「' + t.title + '」？')) return;
+      api('/h5/api/todos/' + t.id, { method: 'DELETE' })
+        .then(function () { toast('已删除待办'); loadTodos(); if (state.user.is_admin) loadLogs(); })
+        .catch(function (e) { toast(e.message); });
+    };
+    div.appendChild(cb);
+    div.appendChild(main);
+    div.appendChild(del);
+    return div;
+  }
+
+  function loadTodos() {
+    return api('/h5/api/todos').then(function (data) {
+      state.todos = data.todos || [];
+      renderTodos();
+    }).catch(function (e) { if (e.status === 401) showLogin('登录已过期，请重新登录'); });
+  }
+
+  function addTodo() {
+    var title = $('todoTitle').value.trim();
+    if (!title) { toast('请填写待办内容'); $('todoTitle').focus(); return; }
+    api('/h5/api/todos', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: title,
+        assignee_userid: $('todoAssignee').value,
+        due_date: $('todoDue').value
+      })
+    }).then(function () {
+      $('todoTitle').value = '';
+      $('todoDue').value = '';
+      $('todoAssignee').value = '';
+      toast('✅ 已添加待办');
+      loadTodos();
+      if (state.user.is_admin) loadLogs();
     }).catch(function (e) { toast(e.message); });
   }
+
+  function toggleTodo(id) {
+    api('/h5/api/todos/' + id + '/toggle', { method: 'POST', body: '{}' })
+      .then(function (data) {
+        toast(data.todo.done ? '✅ 已完成' : '已恢复未完成');
+        loadTodos();
+        if (state.user.is_admin) loadLogs();
+      })
+      .catch(function (e) { toast(e.message); });
+  }
+
+  // ---------- 日历 ----------
+
+  function loadCalendar() {
+    if (!state.calMonth) {
+      var now = new Date();
+      state.calMonth = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+      state.calDay = toDateStr(now);
+    }
+    var q = '?month=' + encodeURIComponent(state.calMonth) + (state.calAll && state.user.is_admin ? '&all=1' : '');
+    return api('/h5/api/calendar' + q).then(function (data) {
+      state.calDays = data.days || {};
+      var today = toDateStr(new Date());
+      var todayMonth = today.slice(0, 7);
+      if (state.calDay.slice(0, 7) !== state.calMonth) {
+        state.calDay = (state.calMonth === todayMonth) ? today : (state.calMonth + '-01');
+      }
+      renderCalendar();
+    }).catch(function (e) { if (e.status === 401) showLogin('登录已过期，请重新登录'); });
+  }
+
+  function renderCalendar() {
+    var parts = state.calMonth.split('-');
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    $('calTitle').textContent = y + '年' + m + '月';
+    var first = new Date(y, m - 1, 1);
+    var offset = (first.getDay() + 6) % 7;
+    var daysInMonth = new Date(y, m, 0).getDate();
+    var prevMonthDays = new Date(y, m - 1, 0).getDate();
+    var today = toDateStr(new Date());
+    var grid = $('calGrid');
+    grid.innerHTML = '';
+    var cells = [];
+    for (var i = offset - 1; i >= 0; i--) {
+      var dprev = prevMonthDays - i;
+      var pdate = new Date(y, m - 1, dprev);
+      cells.push({ date: toDateStr(pdate), num: dprev, dim: true });
+    }
+    for (var d = 1; d <= daysInMonth; d++) {
+      var cur = new Date(y, m - 1, d);
+      cells.push({ date: toDateStr(cur), num: d, dim: false });
+    }
+    var nextDay = 1;
+    while (cells.length % 7 !== 0 || cells.length < 35) {
+      var nd = new Date(y, m, nextDay);
+      cells.push({ date: toDateStr(nd), num: nextDay, dim: true });
+      nextDay++;
+    }
+    cells.forEach(function (c) {
+      var cell = document.createElement('div');
+      cell.className = 'day' + (c.dim ? ' dim' : '') + (c.date === today ? ' today' : '') + (c.date === state.calDay ? ' selected' : '');
+      var ev = (!c.dim) ? state.calDays[c.date] : null;
+      var dots = '';
+      if (ev) {
+        var hasR = ev.reminders && ev.reminders.length;
+        var hasT = ev.todos && ev.todos.length;
+        dots = '<div class="dots">' + (hasR ? '<span class="dot"></span>' : '') + (hasT ? '<span class="dot orange"></span>' : '') + '</div>';
+      } else {
+        dots = '<div class="dots"></div>';
+      }
+      cell.innerHTML = '<span>' + c.num + '</span>' + dots;
+      cell.onclick = function () {
+        state.calDay = c.date;
+        if (c.dim) state.calMonth = c.date.slice(0, 7);
+        if (c.dim) loadCalendar(); else renderCalendar();
+      };
+      grid.appendChild(cell);
+    });
+    renderDayEvents();
+  }
+
+  function renderDayEvents() {
+    var day = state.calDay;
+    var parts = day.split('-');
+    var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    var weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    $('calDayTitle').textContent = parseInt(parts[1], 10) + '月' + parseInt(parts[2], 10) + '日 ' + weekNames[d.getDay()];
+    var box = $('calEvents');
+    box.innerHTML = '';
+    var ev = state.calDays[day] || { reminders: [], todos: [] };
+    var reminders = (ev.reminders || []).slice().sort(function (a, b) { return a.time.localeCompare(b.time); });
+    var todos = ev.todos || [];
+    if (!reminders.length && !todos.length) {
+      box.innerHTML = '<div class="empty">这一天没有提醒或待办</div>';
+      return;
+    }
+    reminders.forEach(function (r) {
+      var div = document.createElement('div');
+      div.className = 'ev';
+      var tags = '';
+      if (r.repeat_label) tags += ' <span class="badge warm">' + esc(r.repeat_label) + '</span>';
+      if (r.paused) tags += ' <span class="badge gray">已暂停</span>';
+      div.innerHTML =
+        '<div class="ev-bar"></div>' +
+        '<div class="ev-main"><div class="ev-title">' + esc(r.time) + ' ' + esc(r.content) +
+        ' <span class="muted" style="font-weight:400;">→ ' + esc(r.target_name) + '</span>' + tags + '</div>' +
+        '<div class="ev-sub">提醒 · 创建者：' + esc(r.creator_name) + '</div></div>';
+      box.appendChild(div);
+    });
+    todos.forEach(function (t) {
+      var div = document.createElement('div');
+      div.className = 'ev';
+      div.innerHTML =
+        '<div class="ev-bar orange"></div>' +
+        '<div class="ev-main"><div class="ev-title"' + (t.done ? ' style="text-decoration:line-through;color:#9aa1b3;"' : '') + '>' +
+        esc(t.title) + (t.assignee_name ? ' <span class="muted" style="font-weight:400;">→ ' + esc(t.assignee_name) + '</span>' : '') +
+        ' ' + (t.done ? '<span class="badge green">已完成</span>' : '<span class="badge gray">待办</span>') + '</div>' +
+        '<div class="ev-sub">共享待办</div></div>';
+      box.appendChild(div);
+    });
+  }
+
+  function shiftMonth(delta) {
+    var parts = state.calMonth.split('-');
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10) + delta;
+    if (m < 1) { m = 12; y--; }
+    if (m > 12) { m = 1; y++; }
+    state.calMonth = y + '-' + pad(m);
+    state.calDay = state.calMonth + '-01';
+    loadCalendar();
+  }
+
+  // ---------- 记录 / 日志 ----------
+
+  function renderHistory() {
+    var box = $('historyList');
+    box.innerHTML = '';
+    if (!state.history.length) {
+      box.innerHTML = '<div class="empty">还没有提醒记录</div>';
+      return;
+    }
+    state.history.forEach(function (r) {
+      var status = '';
+      if (r.status === 'sent' && r.confirmed) status = '<span class="badge green">已确认</span>';
+      else if (r.status === 'sent') status = r.target_userid === '@all' ? '<span class="badge">已发送</span>' : '<span class="badge">已发送 · 未确认</span>';
+      else if (r.status === 'cancelled') status = '<span class="badge gray">已取消</span>';
+      else if (r.status === 'failed') status = '<span class="badge red">发送失败</span>';
+      else status = '<span class="badge gray">' + esc(r.status) + '</span>';
+      var div = document.createElement('div');
+      div.className = 'remcard';
+      var repeat = r.repeat_label ? ' <span class="badge warm">' + esc(r.repeat_label) + '</span>' : '';
+      var confirmLine = r.confirmed ? ' · 确认于 ' + esc(r.confirmed_text) : '';
+      div.innerHTML =
+        '<div class="rem-top"><span class="rem-time">' + esc(r.due_text) + '</span><span>' + status + '</span></div>' +
+        '<div class="rem-content">' + esc(r.content) + '</div>' +
+        '<div class="rem-sub">→ ' + esc(r.target_name) + repeat + ' · 创建者：' + esc(r.creator_name) + confirmLine + '</div>';
+      box.appendChild(div);
+    });
+  }
+
+  function loadHistory() {
+    var q = ($('hShowAll').checked && state.user && state.user.is_admin) ? '?all=1' : '';
+    return api('/h5/api/history' + q).then(function (data) {
+      state.history = data.history || [];
+      renderHistory();
+    }).catch(function () {});
+  }
+
+  function loadLogs() {
+    if (!state.user || !state.user.is_admin) return;
+    return api('/h5/api/logs?limit=80').then(function (data) {
+      state.logs = data.logs || [];
+      renderLogs();
+    }).catch(function () {});
+  }
+
+  function renderLogs() {
+    var box = $('logList');
+    box.innerHTML = '';
+    if (!state.logs.length) {
+      box.innerHTML = '<div class="empty">暂无操作日志</div>';
+      return;
+    }
+    state.logs.forEach(function (l) {
+      var div = document.createElement('div');
+      div.className = 'log-item';
+      div.innerHTML =
+        '<div class="log-top"><span>' + esc(l.actor_name) + ' · ' + esc(l.action_label) + '</span><span>' + esc(l.time_text) + '</span></div>' +
+        (l.detail ? '<div class="log-detail">' + esc(l.detail) + '</div>' : '');
+      box.appendChild(div);
+    });
+  }
+
+  function switchHistoryTab(tab) {
+    state.historyTab = tab;
+    document.querySelectorAll('#historySeg > div').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.htab === tab);
+    });
+    show($('historyPane'), tab === 'history');
+    show($('logsPane'), tab === 'logs');
+    if (tab === 'history') loadHistory(); else loadLogs();
+  }
+
+  // ---------- 成员 / 管理员 / 天气 ----------
 
   function loadAdminUsers() {
     return api('/h5/api/admin/users').then(function (data) {
@@ -520,13 +1240,15 @@
         nm.className = 'name';
         nm.textContent = u.name;
         var badge = document.createElement('span');
-        badge.className = 'badge ' + (u.has_pin ? 'ok' : 'no');
+        badge.className = 'badge ' + (u.has_pin ? 'green' : 'red');
         badge.textContent = u.has_pin ? '已设置登录码' : '未设置登录码';
+        badge.style.marginLeft = '4px';
         nm.appendChild(badge);
         if (u.is_admin) {
           var ab = document.createElement('span');
-          ab.className = 'badge';
+          ab.className = 'badge warm';
           ab.textContent = '管理员';
+          ab.style.marginLeft = '4px';
           nm.appendChild(ab);
         }
         var meta = document.createElement('div');
@@ -565,26 +1287,67 @@
     api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/pin', {
       method: 'POST',
       body: customPin ? JSON.stringify({ pin: customPin }) : '{}'
-    })
-      .then(function (data) {
-        var box = $('pinResult');
-        box.innerHTML = '';
-        var title = document.createElement('div');
-        title.textContent = '🔑 ' + data.name + ' 的新登录码（只显示这一次）：';
-        var pin = document.createElement('div');
-        pin.className = 'pin';
-        pin.textContent = data.pin;
-        var tip = document.createElement('div');
-        tip.textContent = '请复制后私下发给对方，让对方在面板登录页输入。';
-        box.appendChild(title);
-        box.appendChild(pin);
-        box.appendChild(tip);
-        show(box, true);
-        loadAdminUsers();
-        toast(customPin ? '已设置自定义登录码' : '已生成随机登录码');
-      })
-      .catch(function (e) { toast(e.message); });
+    }).then(function (data) {
+      var box = $('pinResult');
+      box.innerHTML = '';
+      var title = document.createElement('div');
+      title.textContent = '🔑 ' + data.name + ' 的新登录码（只显示这一次）：';
+      var pin = document.createElement('div');
+      pin.className = 'pin';
+      pin.textContent = data.pin;
+      var tip = document.createElement('div');
+      tip.textContent = '请复制后私下发给对方，让对方在面板登录页输入。';
+      box.appendChild(title);
+      box.appendChild(pin);
+      box.appendChild(tip);
+      show(box, true);
+      loadAdminUsers();
+      loadLogs();
+      toast(customPin ? '已设置自定义登录码' : '已生成随机登录码');
+    }).catch(function (e) { toast(e.message); });
   }
+
+  function loadWeather() {
+    return api('/h5/api/weather').then(function (data) {
+      state.weather = data.weather || null;
+      renderWeather();
+    }).catch(function () {});
+  }
+
+  function renderWeather() {
+    var w = state.weather;
+    if (!w) return;
+    $('wEnabled').checked = !!w.enabled;
+    $('wTime').value = w.time || '07:30';
+    $('wCity').value = w.city_name || '';
+    var hint = '当前：' + (w.enabled ? '<b>已开启</b>' : '已关闭') +
+      ' · 城市：<b>' + esc(w.city_name) + '</b>' +
+      ' · 下次发送：<b>' + esc(w.next_text || '—') + '</b>' +
+      ' · API Key：' + (w.configured ? '已配置' : '<span style="color:var(--danger)">未配置</span>');
+    $('wHint').innerHTML = hint;
+  }
+
+  function saveWeather() {
+    var time = $('wTime').value;
+    if (!time) { $('wMsg').textContent = '请选择时间'; return; }
+    $('wSave').disabled = true;
+    $('wMsg').textContent = '';
+    api('/h5/api/admin/weather', {
+      method: 'POST',
+      body: JSON.stringify({ enabled: $('wEnabled').checked, time: time, city: $('wCity').value.trim() })
+    }).then(function (data) {
+      $('wSave').disabled = false;
+      state.weather = data.weather;
+      renderWeather();
+      toast('✅ 天气设置已保存');
+      loadLogs();
+    }).catch(function (e) {
+      $('wSave').disabled = false;
+      $('wMsg').textContent = e.message;
+    });
+  }
+
+  // ---------- 修改自己的登录码 ----------
 
   function togglePinCard(force) {
     var card = $('pinCard');
@@ -610,67 +1373,111 @@
     if (n1 !== n2) { msg.textContent = '两次输入的新登录码不一致'; return; }
     if (n1 === oldPin) { msg.textContent = '新登录码不能和原登录码相同'; return; }
     $('pinSave').disabled = true;
-    api('/h5/api/me/pin', {
-      method: 'POST',
-      body: JSON.stringify({ old_pin: oldPin, new_pin: n1 })
-    }).then(function () {
-      $('pinSave').disabled = false;
-      togglePinCard(false);
-      toast('登录码已修改，下次登录请用新码');
-    }).catch(function (e) {
-      msg.textContent = e.message;
-      $('pinSave').disabled = false;
-    });
+    api('/h5/api/me/pin', { method: 'POST', body: JSON.stringify({ old_pin: oldPin, new_pin: n1 }) })
+      .then(function () {
+        $('pinSave').disabled = false;
+        togglePinCard(false);
+        toast('登录码已修改，下次登录请用新码');
+        if (state.user.is_admin) loadLogs();
+      })
+      .catch(function (e) { msg.textContent = e.message; $('pinSave').disabled = false; });
   }
+
+  // ---------- Tab 切换 ----------
 
   function switchTab(name) {
-    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
-    ['remind', 'notify', 'list', 'admin'].forEach(function (n) { show($('tab-' + n), n === name); });
-    if (name === 'list') loadList();
-    if (name === 'admin') loadAdminUsers();
+    document.querySelectorAll('#mainTabs .tab').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.tab === name);
+    });
+    ['send', 'todo', 'calendar', 'history', 'admin'].forEach(function (n) {
+      show($('tab-' + n), n === name);
+    });
+    if (name === 'send') loadList();
+    if (name === 'todo') loadTodos();
+    if (name === 'calendar') loadCalendar();
+    if (name === 'history') switchHistoryTab(state.historyTab === 'logs' && state.user.is_admin ? 'logs' : 'history');
+    if (name === 'admin') { loadAdminUsers(); loadWeather(); }
   }
 
-  function setQuickTime(kind) {
-    var d = new Date();
-    if (kind === 'hour') {
-      d = new Date(Date.now() + 3600 * 1000);
-    } else if (kind === 'tonight') {
-      d.setHours(20, 0, 0, 0);
-      if (d <= new Date()) d.setDate(d.getDate() + 1);
-    } else if (kind === 'tomorrow9') {
-      d.setDate(d.getDate() + 1);
-      d.setHours(9, 0, 0, 0);
-    } else if (kind === 'nextmonday9') {
-      var day = d.getDay();
-      var diff = ((8 - day) % 7) || 7;
-      d.setDate(d.getDate() + diff);
-      d.setHours(9, 0, 0, 0);
-    }
-    $('rTime').value = toLocalInput(d);
-  }
+  // ---------- 事件绑定 ----------
 
   $('loginBtn').addEventListener('click', login);
   $('loginPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
-  $('rSubmit').addEventListener('click', submitReminder);
-  $('nSubmit').addEventListener('click', submitBroadcast);
-  $('pinBtn').addEventListener('click', function () { togglePinCard(); });
-  $('pinClose').addEventListener('click', function () { togglePinCard(false); });
-  $('pinSave').addEventListener('click', saveOwnPin);
-  $('refreshBtn').addEventListener('click', loadList);
-  $('showAll').addEventListener('change', loadList);
   $('logoutBtn').addEventListener('click', function () {
     api('/h5/api/logout', { method: 'POST', body: '{}' }).catch(function () {}).then(function () {
       showLogin();
-      $('loginMsg').textContent = '';
-      $('pinResult').classList.add('hidden');
+      togglePinCard(false);
     });
   });
-  document.querySelectorAll('.tab').forEach(function (b) {
+  $('pinBtn').addEventListener('click', function () { togglePinCard(); });
+  $('pinClose').addEventListener('click', function () { togglePinCard(false); });
+  $('pinSave').addEventListener('click', saveOwnPin);
+
+  $('quickNow').addEventListener('click', function () {
+    state.sendMode = 'now';
+    updateSendForm();
+    $('sendCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(function () { $('rContent').focus(); }, 250);
+  });
+  $('quickTodo').addEventListener('click', function () {
+    switchTab('todo');
+    setTimeout(function () { $('todoTitle').focus(); }, 100);
+  });
+  document.querySelectorAll('#sendTypeSeg > div').forEach(function (el) {
+    el.addEventListener('click', function () { state.sendType = el.dataset.type; updateSendForm(); });
+  });
+  document.querySelectorAll('#sendModeSeg > div').forEach(function (el) {
+    el.addEventListener('click', function () { state.sendMode = el.dataset.mode; updateSendForm(); });
+  });
+  $('rSubmit').addEventListener('click', submitSend);
+  $('saveTplBtn').addEventListener('click', saveTemplate);
+  $('manageTplBtn').addEventListener('click', function () {
+    state.tplManage = !state.tplManage;
+    renderTemplates();
+  });
+  $('tplManage').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-tpl-del]');
+    if (!btn) return;
+    var id = parseInt(btn.dataset.tplDel, 10);
+    var t = state.templates.find(function (x) { return x.id === id; });
+    if (!confirm('删除模板「' + (t ? t.title : id) + '」？')) return;
+    api('/h5/api/templates/' + id, { method: 'DELETE' })
+      .then(function () { toast('已删除模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
+      .catch(function (err) { toast(err.message); });
+  });
+
+  $('reminderList').addEventListener('click', handleReminderAction);
+  $('showAll').addEventListener('change', loadList);
+  $('editSave').addEventListener('click', saveEdit);
+  $('editCancel').addEventListener('click', function () { state.editId = null; show($('editCard'), false); });
+  $('snoozeMask').addEventListener('click', function (e) {
+    if (e.target === $('snoozeMask')) { show($('snoozeMask'), false); return; }
+    var opt = e.target.closest('.opt');
+    if (opt) chooseSnooze(opt.dataset.min);
+  });
+  $('snoozeCancel').addEventListener('click', function () { show($('snoozeMask'), false); });
+
+  $('todoForm').addEventListener('submit', function (e) { e.preventDefault(); addTodo(); });
+  document.querySelectorAll('#mainTabs .tab').forEach(function (b) {
     b.addEventListener('click', function () { switchTab(b.dataset.tab); });
   });
-  document.querySelectorAll('.chip').forEach(function (b) {
-    b.addEventListener('click', function () { setQuickTime(b.dataset.quick); });
+
+  $('calPrev').addEventListener('click', function () { shiftMonth(-1); });
+  $('calNext').addEventListener('click', function () { shiftMonth(1); });
+  $('calToday').addEventListener('click', function () {
+    var now = new Date();
+    state.calMonth = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+    state.calDay = toDateStr(now);
+    loadCalendar();
   });
+  $('calAll').addEventListener('change', function () { state.calAll = this.checked; loadCalendar(); });
+
+  document.querySelectorAll('#historySeg > div').forEach(function (el) {
+    el.addEventListener('click', function () { switchHistoryTab(el.dataset.htab); });
+  });
+  $('hShowAll').addEventListener('change', loadHistory);
+
+  $('wSave').addEventListener('click', saveWeather);
 
   loadSession();
 })();

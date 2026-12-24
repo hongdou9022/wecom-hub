@@ -1,4 +1,4 @@
-"""指令处理、定时提醒调度与对话应答。"""
+"""指令处理、定时提醒调度、天气早报、回执确认与对话应答。"""
 
 from __future__ import annotations
 
@@ -18,9 +18,15 @@ import aiohttp
 from aibot import WSClient, generate_req_id
 
 from .config import Config
-from .parser import ParseError, ReminderCommand, parse_reminder, strip_leading_mentions
+from .parser import ParseError, ReminderCommand, parse_reminder, parse_time_prefix, strip_leading_mentions
 from .pins import gen_pin, hash_pin
 from .store import Store
+from .weather import (
+    WeatherError,
+    fetch_weather_text,
+    lookup_city,
+    next_daily_at,
+)
 from .wecom_app import WeComApp
 
 log = logging.getLogger("wecom_hub.service")
@@ -36,14 +42,19 @@ HELP_TEXT = """🤖 **小云助手** 使用说明
 • `提醒 张三 工作日 8:30 打卡`
 • `提醒 全员 明天 9:00 大扫除`
 • `提醒 明天 9:00 交房租`（不写人 = 提醒自己）
-• `提醒列表` / `取消提醒 3`
+• `提醒列表` / `取消提醒 3` / `暂停提醒 3` / `恢复提醒 3`
 
-**全员通报**
-• `通知 明天上午停水，请提前储水`
-• `公告 周六家庭聚餐改到晚上 6 点`
+**立即发送**
+• `发 张三 今晚不回家吃饭`
+• `通知 明天上午停水，请提前储水`（立即全员通报）
+• `通知 明天 9:00 停水`（定时全员通报）
+• 收到提醒后回 `稍后 10分钟`
+
+**共享待办**
+• `待办 买菜` / `待办 张三 交房租`
+• `待办列表` / `完成 2`
 
 **其他**
-• 直接发问题，可以自由对话（需配置 LLM）
 • `我是谁` 查看自己的 userid
 • `帮助` 显示本说明"""
 
@@ -54,6 +65,7 @@ REPEAT_LABELS = {
     "workdays": "工作日",
 }
 REPEAT_VALUES = set(REPEAT_LABELS)
+_ALL_TARGET_NAMES = {"所有人", "全员", "大家", "全体", "全部"}
 HEARTBEAT_FILE = "/tmp/heartbeat"
 
 
@@ -90,12 +102,25 @@ class Hub:
         self.ws = ws
         self.tz = ZoneInfo(cfg.tz)
         self._faq = _Faq()
-        self._llm_session: aiohttp.ClientSession | None = None
+        self._http: aiohttp.ClientSession | None = None
+        self._init_weather_settings()
 
     # ---------- 基础工具 ----------
 
     def now(self) -> datetime:
         return datetime.now(self.tz)
+
+    def _get_http(self) -> aiohttp.ClientSession:
+        if self._http is None or self._http.closed:
+            self._http = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=20),
+                headers={"User-Agent": "wecom-hub/1.0"},
+            )
+        return self._http
+
+    async def close(self) -> None:
+        if self._http is not None and not self._http.closed:
+            await self._http.close()
 
     @staticmethod
     def touch_heartbeat() -> None:
@@ -151,6 +176,98 @@ class Hub:
             log.exception("读取 FAQ 配置失败：%s", path)
         self._faq = _Faq(mtime=mtime, rules=rules)
         return rules
+
+    # ---------- 天气设置 ----------
+
+    def _init_weather_settings(self) -> None:
+        if self.store.get_setting("weather_enabled") is None:
+            enabled = "1" if (self.cfg.weather_ready and self.cfg.weather_enabled) else "0"
+            self.store.set_setting("weather_enabled", enabled)
+        if self.store.get_setting("weather_time") is None:
+            self.store.set_setting("weather_time", self.cfg.weather_time)
+        if self.store.get_setting("weather_city_id") is None:
+            self.store.set_setting("weather_city_id", self.cfg.qweather_city)
+        if self.store.get_setting("weather_city_name") is None:
+            self.store.set_setting("weather_city_name", self.cfg.qweather_city_name)
+        if self.store.get_setting("weather_next_at") is None:
+            self._recalc_weather_next()
+
+    def _recalc_weather_next(self) -> int:
+        hhmm = self.store.get_setting("weather_time", "07:30") or "07:30"
+        try:
+            nxt = next_daily_at(self.now(), hhmm)
+        except Exception:  # noqa: BLE001
+            nxt = next_daily_at(self.now(), "07:30")
+        ts = int(nxt.timestamp())
+        self.store.set_setting("weather_next_at", str(ts))
+        return ts
+
+    def get_weather_settings(self) -> dict[str, Any]:
+        time_str = self.store.get_setting("weather_time", "07:30") or "07:30"
+        next_at = int(self.store.get_setting("weather_next_at", "0") or 0)
+        return {
+            "enabled": self.store.get_setting("weather_enabled", "0") == "1",
+            "time": time_str,
+            "city_id": self.store.get_setting("weather_city_id", self.cfg.qweather_city) or "",
+            "city_name": self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or "",
+            "next_at": next_at,
+            "next_text": self._fmt_local(next_at) if next_at else "",
+            "configured": self.cfg.weather_ready,
+        }
+
+    async def update_weather_settings(
+        self, *, enabled: bool, time_str: str, city: str
+    ) -> dict[str, Any]:
+        time_str = time_str.strip()
+        m = re.match(r"^(\d{1,2}):(\d{2})$", time_str)
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            raise WeatherError("时间格式应为 HH:MM，例如 07:30")
+        time_str = f"{int(m.group(1)):02d}:{int(m.group(2)):02d}"
+        if enabled and not self.cfg.weather_ready:
+            raise WeatherError("未配置 QWEATHER_API_KEY，无法开启天气早报")
+        current_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or ""
+        city = city.strip()
+        city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or ""
+        city_name = current_name
+        if city and city != current_name and city != city_id:
+            if not self.cfg.weather_ready:
+                raise WeatherError("未配置 QWEATHER_API_KEY，无法查询城市")
+            city_id, city_name = await lookup_city(self._get_http(), self.cfg.qweather_api_key, city)
+        self.store.set_setting("weather_enabled", "1" if enabled else "0")
+        self.store.set_setting("weather_time", time_str)
+        self.store.set_setting("weather_city_id", city_id)
+        self.store.set_setting("weather_city_name", city_name)
+        self._recalc_weather_next()
+        self.touch_heartbeat()
+        return self.get_weather_settings()
+
+    async def process_weather(self) -> None:
+        if not self.cfg.weather_ready:
+            return
+        if self.store.get_setting("weather_enabled", "0") != "1":
+            return
+        next_at = int(self.store.get_setting("weather_next_at", "0") or 0)
+        if next_at <= 0:
+            self._recalc_weather_next()
+            return
+        now_ts = int(time.time())
+        if next_at > now_ts:
+            return
+        city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or self.cfg.qweather_city
+        city_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or self.cfg.qweather_city_name
+        try:
+            text = await fetch_weather_text(
+                self._get_http(), self.cfg.qweather_api_key, city_id, city_name
+            )
+            await self.app.send_text("@all", text)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("天气早报发送失败，10 分钟后重试：%s", exc)
+            self.store.set_setting("weather_next_at", str(now_ts + 600))
+            return
+        log.info("天气早报已发送给全员（%s）", city_name)
+        self.store.add_log("system", "weather_sent", f"{city_name} · {self._fmt_local(now_ts)}")
+        ts = self._recalc_weather_next()
+        log.info("下一次天气早报：%s", self._fmt_local(ts))
 
     # ---------- 企业微信机器人回调 ----------
 
@@ -248,17 +365,87 @@ class Hub:
         if m:
             rid = int(m.group(1))
             ok = self.store.cancel_reminder(rid, actor=sender, is_admin=self._is_admin(sender))
-            await self._reply(frame, f"✅ 已取消提醒 #{rid}" if ok else f"没找到可取消的提醒 #{rid}（只能取消自己创建的待提醒项）。")
+            if ok:
+                self.store.add_log(sender, "reminder_cancel", f"#{rid}")
+                await self._reply(frame, f"✅ 已取消提醒 #{rid}")
+            else:
+                await self._reply(frame, f"没找到可取消的提醒 #{rid}（只能取消自己创建的待提醒/已暂停项）。")
+            return
+
+        m = re.match(r"^(?:暂停提醒|暂停)\s*#?(\d+)\s*$", cmd)
+        if m:
+            ok, msg = self.pause_reminder(int(m.group(1)), sender, self._is_admin(sender))
+            await self._reply(frame, ("✅ " if ok else "⚠️ ") + msg)
+            return
+
+        m = re.match(r"^(?:恢复提醒|恢复|继续提醒)\s*#?(\d+)\s*$", cmd)
+        if m:
+            ok, msg = self.resume_reminder(int(m.group(1)), sender, self._is_admin(sender))
+            await self._reply(frame, ("✅ " if ok else "⚠️ ") + msg)
+            return
+
+        m = re.match(r"^稍后(?:再)?\s*(?:(?P<num>\d+)\s*(?P<unit>分钟|分|小时|钟头))?\s*$", cmd)
+        if m:
+            await self._snooze_last_sent(frame, sender, m.group("num"), m.group("unit"))
+            return
+
+        # 共享待办
+        if cmd in {"待办列表", "待办清单", "我的待办", "待办"}:
+            await self._reply(frame, await self._format_todo_list())
+            return
+
+        m = re.match(r"^(?:加待办|记待办|待办)\s+(?P<rest>.+)$", cmd)
+        if m:
+            await self._handle_add_todo(frame, sender, m.group("rest").strip())
+            return
+
+        m = re.match(r"^(?:完成|搞定|做完了?)\s*#?(\d+)\s*$", cmd)
+        if m:
+            tid = int(m.group(1))
+            row = self.store.get_todo(tid)
+            if not row:
+                await self._reply(frame, f"没找到待办 #{tid}。")
+                return
+            if row["done"]:
+                await self._reply(frame, f"待办 #{tid}「{row['title']}」已经完成啦～")
+                return
+            updated = self.store.toggle_todo(tid, sender)
+            if updated:
+                self.store.add_log(sender, "todo_done", f"#{tid} {row['title']}")
+                await self._reply(frame, f"✅ 已完成待办 #{tid}：{row['title']}")
+            else:
+                await self._reply(frame, f"操作失败：没找到待办 #{tid}。")
+            return
+
+        m = re.match(r"^(?:删除待办)\s*#?(\d+)\s*$", cmd)
+        if m:
+            tid = int(m.group(1))
+            row = self.store.get_todo(tid)
+            if not row:
+                await self._reply(frame, f"没找到待办 #{tid}。")
+                return
+            if self.store.delete_todo(tid, sender, self._is_admin(sender)):
+                self.store.add_log(sender, "todo_delete", f"#{tid} {row['title']}")
+                await self._reply(frame, f"🗑 已删除待办 #{tid}：{row['title']}")
+            else:
+                await self._reply(frame, "只能删除自己创建的待办（管理员可删任意）。")
+            return
+
+        # 立即发送给指定成员
+        m = re.match(r"^(?:发消息给|发消息|发给|发|告诉)\s*(?P<rest>.+)$", cmd, re.S)
+        if m:
+            await self._handle_send_cmd(frame, sender, m.group("rest").strip())
+            return
+
+        # 全员通报：可立即，也可带时间定时
+        m = re.match(r"^(?:通知|广播|通报|公告|全员)\s*(?P<rest>.+)$", cmd, re.S)
+        if m:
+            await self._handle_notice_cmd(frame, sender, chattype, chatid, m.group("rest").strip())
             return
 
         m = re.match(r"^(?:提醒我?|定时)\s*(?P<rest>.+)$", cmd, re.S)
         if m:
             await self._create_reminder(frame, sender, chattype, chatid, m.group("rest").strip())
-            return
-
-        m = re.match(r"^(?:通知|广播|通报|全员|公告)\s*(?P<rest>.+)$", cmd, re.S)
-        if m:
-            await self._broadcast(frame, sender, m.group("rest").strip())
             return
 
         # 自定义关键词应答（/data/faq.json）
@@ -267,43 +454,106 @@ class Hub:
                 await self._reply(frame, reply)
                 return
 
-        # 可选的 LLM 自由对话
-        if self.cfg.llm_ready:
+        await self._reply(frame, "没看懂这条指令～发「帮助」查看用法，例如：\n`提醒 张三 明天 9:00 交房租`\n`发 张三 今晚不回家吃饭`")
+
+    # ---------- 消息发送 / 通报 ----------
+
+    async def send_immediate(self, sender_uid: str, target_userid: str, content: str) -> str:
+        """立即发送：@all 走全员通报（需权限），其他成员单发。返回目标显示名。"""
+        content = content.strip()
+        if not content:
+            raise ValueError("内容不能为空")
+        sender_name = await self.user_name(sender_uid)
+        if target_userid == "@all":
+            if not self._can_broadcast(sender_uid):
+                raise PermissionError("你没有全员通报权限")
+            await self.app.send_text("@all", f"📢 全员通报（来自 {sender_name}）\n{content}")
+            self.store.add_log(sender_uid, "broadcast", content[:200])
+            return "全员"
+        users = await self.app.list_users()
+        target = next((u for u in users if u["userid"] == target_userid), None)
+        if not target:
+            raise ValueError("成员不存在")
+        await self.app.send_text(target_userid, f"📨 来自 {sender_name} 的消息\n{content}")
+        self.store.add_log(sender_uid, "send_immediate", f"给 {target['name']}：{content[:200]}")
+        return str(target["name"])
+
+    async def broadcast(self, sender_uid: str, content: str) -> None:
+        """全员通报：机器人指令与 H5 共用。"""
+        await self.send_immediate(sender_uid, "@all", content)
+
+    async def _handle_send_cmd(self, frame: dict[str, Any], sender: str, rest: str) -> None:
+        parts = rest.split(maxsplit=1)
+        if len(parts) < 2:
+            await self._reply(frame, "格式：发 张三 今晚不回家吃饭（也可以发 全员 内容）")
+            return
+        target_tok, content = parts[0], parts[1].strip()
+        if not content:
+            await self._reply(frame, "请写上要发送的内容。")
+            return
+        if target_tok.lstrip("@") in _ALL_TARGET_NAMES:
+            target_uid, target_name = "@all", "全员"
+        else:
+            users = await self.app.list_users()
             try:
-                answer = await self._ask_llm(cmd)
-                if answer:
-                    await self._reply(frame, answer)
-                    return
-            except Exception as exc:  # noqa: BLE001
-                log.warning("LLM 对话失败：%s", exc)
+                target_uid, target_name = self._resolve_member(target_tok, users)
+            except ParseError as exc:
+                await self._reply(frame, f"⚠️ {exc}")
+                return
+        try:
+            await self.send_immediate(sender, target_uid, content)
+        except PermissionError as exc:
+            await self._reply(frame, f"⚠️ {exc}（需要管理员在 ADMIN_USERIDS 中，或开启 ALLOW_ALL_BROADCAST）")
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.exception("立即发送失败")
+            await self._reply(frame, f"❌ 发送失败：{exc}")
+            return
+        preview = content if len(content) <= 60 else content[:60] + "…"
+        await self._reply(frame, f"✅ 已发送给 {target_name}：{preview}")
 
-        await self._reply(frame, "没看懂这条指令～发「帮助」查看用法，例如：\n`提醒 张三 明天 9:00 交房租`")
-
-    async def _ask_llm(self, prompt: str) -> str:
-        if self._llm_session is None or self._llm_session.closed:
-            self._llm_session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=45)
+    async def _handle_notice_cmd(
+        self, frame: dict[str, Any], sender: str, chattype: str, chatid: str, rest: str
+    ) -> None:
+        # 兼容「通知 全员 内容」写法
+        first, _, tail = rest.partition(" ")
+        if first.lstrip("@") in _ALL_TARGET_NAMES and tail.strip():
+            rest = tail.strip()
+        if not rest:
+            await self._reply(frame, "请写上通报内容，例如：通知 明天上午停水，请提前储水")
+            return
+        parsed = parse_time_prefix(rest, self.now())
+        if parsed is not None:
+            if not parsed.rest:
+                await self._reply(frame, "缺少通报内容，例如：通知 明天 9:00 停水")
+                return
+            if not self._can_broadcast(sender):
+                await self._reply(frame, "⚠️ 你没有全员通报权限（需要管理员在 ADMIN_USERIDS 中配置，或开启 ALLOW_ALL_BROADCAST）。")
+                return
+            await self._schedule_reminder(
+                frame, sender, chattype, chatid,
+                target_uid="@all", target_name="全员",
+                content=parsed.rest, due=parsed.due, repeat=parsed.repeat,
             )
-        payload = {
-            "model": self.cfg.llm_model,
-            "messages": [
-                {"role": "system", "content": self.cfg.llm_system_prompt},
-                {"role": "user", "content": prompt},
-            ],
-            "temperature": 0.7,
-            "max_tokens": 700,
-            "stream": False,
-        }
-        headers = {"Authorization": f"Bearer {self.cfg.llm_api_key}"}
-        url = f"{self.cfg.llm_api_base}/chat/completions"
-        async with self._llm_session.post(url, json=payload, headers=headers) as resp:
-            data = await resp.json(content_type=None)
-        if resp.status >= 400:
-            raise RuntimeError(f"HTTP {resp.status}: {str(data)[:200]}")
-        choices = data.get("choices") or []
-        if not choices:
-            return ""
-        return str((choices[0].get("message") or {}).get("content", "")).strip()
+            return
+        if not self._can_broadcast(sender):
+            await self._reply(frame, "⚠️ 你没有全员通报权限（需要管理员在 ADMIN_USERIDS 中配置，或开启 ALLOW_ALL_BROADCAST）。")
+            return
+        try:
+            await self.broadcast(sender, rest)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("全员通报发送失败")
+            await self._reply(frame, f"❌ 全员通报发送失败：{exc}")
+            return
+        preview = rest if len(rest) <= 60 else rest[:60] + "…"
+        await self._reply(frame, f"✅ 已向全员通报：{preview}")
+
+    # ---------- 提醒 ----------
+
+    def _resolve_member(self, token: str, users: list[dict[str, Any]]) -> tuple[str, str]:
+        from .parser import resolve_user
+
+        return resolve_user(token, users)
 
     async def _create_reminder(
         self, frame: dict[str, Any], sender: str, chattype: str, chatid: str, body_text: str
@@ -313,64 +563,215 @@ class Hub:
         sender_name = me["name"] if me else sender
         if not any(u["userid"] == sender for u in users):
             users = [*users, {"userid": sender, "name": sender_name}]
+        parsed: ReminderCommand = parse_reminder(body_text, sender, sender_name, users, self.now())
+        if parsed.target_userid == "@all" and not self._can_broadcast(sender):
+            await self._reply(frame, "⚠️ 你没有全员通报权限（需要管理员在 ADMIN_USERIDS 中配置，或开启 ALLOW_ALL_BROADCAST）。")
+            return
+        await self._schedule_reminder(
+            frame, sender, chattype, chatid,
+            target_uid=parsed.target_userid, target_name=parsed.target_name,
+            content=parsed.content, due=parsed.due, repeat=parsed.repeat,
+        )
+
+    async def _schedule_reminder(
+        self,
+        frame: dict[str, Any],
+        sender: str,
+        chattype: str,
+        chatid: str,
+        *,
+        target_uid: str,
+        target_name: str,
+        content: str,
+        due: datetime,
+        repeat: str | None,
+    ) -> None:
         now = self.now()
-        parsed: ReminderCommand = parse_reminder(body_text, sender, sender_name, users, now)
-        if parsed.due <= now + timedelta(seconds=1):
-            await self._reply(frame, f"⚠️ 时间已经过去了：{parsed.due.strftime('%Y-%m-%d %H:%M')}，请重新设置。")
+        if due <= now + timedelta(seconds=1):
+            await self._reply(frame, f"⚠️ 时间已经过去了：{due.strftime('%Y-%m-%d %H:%M')}，请重新设置。")
             return
         rid = self.store.add_reminder(
             creator=sender,
-            target_userid=parsed.target_userid,
-            target_name=parsed.target_name,
-            content=parsed.content,
-            due_at=int(parsed.due.timestamp()),
-            repeat=parsed.repeat,
+            target_userid=target_uid,
+            target_name=target_name,
+            content=content,
+            due_at=int(due.timestamp()),
+            repeat=repeat,
             chattype=chattype,
             chatid=chatid,
         )
-        repeat_label = REPEAT_LABELS.get(parsed.repeat or "", "")
+        self.store.add_log(
+            sender, "reminder_create",
+            f"#{rid} → {target_name} @ {due.strftime('%m-%d %H:%M')}：{content[:120]}",
+        )
+        repeat_label = REPEAT_LABELS.get(repeat or "", "")
         repeat_note = f"（{repeat_label}重复）" if repeat_label else ""
         await self._reply(
             frame,
             f"✅ 已设置提醒 **#{rid}**{repeat_note}\n"
-            f"• 时间：{parsed.due.strftime('%Y-%m-%d %H:%M')}（{self.cfg.tz}）\n"
-            f"• 对象：{parsed.target_name}\n"
-            f"• 内容：{parsed.content}",
+            f"• 时间：{due.strftime('%Y-%m-%d %H:%M')}（{self.cfg.tz}）\n"
+            f"• 对象：{target_name}\n"
+            f"• 内容：{content}",
         )
 
-    async def broadcast(self, sender_uid: str, content: str) -> None:
-        """全员通报：机器人指令与 H5 共用。"""
-        if not self._can_broadcast(sender_uid):
-            raise PermissionError("你没有全员通报权限")
-        name = await self.user_name(sender_uid)
-        await self.app.send_text("@all", f"📢 全员通报（来自 {name}）\n{content}")
+    def snooze_reminder(
+        self, rid: int, actor: str, minutes: int, is_admin: bool = False
+    ) -> tuple[bool, int | str]:
+        """稍后提醒。周期提醒：原提醒顺延到下一周期 + 新增一次性副本；非周期：直接改时间。"""
+        row = self.store.get_reminder(rid)
+        if not row:
+            return False, "没找到这条提醒"
+        if not is_admin and row["creator"] != actor:
+            return False, "只能操作自己创建的提醒"
+        if row["status"] != "pending":
+            return False, "只有待提醒中的提醒可以稍后"
+        minutes = max(1, min(int(minutes), 24 * 60))
+        now_ts = int(time.time())
+        new_due = now_ts + minutes * 60
+        if row.get("repeat"):
+            due_dt = datetime.fromtimestamp(int(row["due_at"]), self.tz)
+            nxt = next_due(due_dt, str(row["repeat"]))
+            while int(nxt.timestamp()) <= now_ts:
+                nxt = next_due(nxt, str(row["repeat"]))
+            self.store.set_due(rid, int(nxt.timestamp()))
+            new_id = self.store.add_reminder(
+                creator=row["creator"],
+                target_userid=row["target_userid"],
+                target_name=row["target_name"],
+                content=row["content"],
+                due_at=new_due,
+                repeat=None,
+                chattype=row["chattype"],
+                chatid=row["chatid"],
+            )
+            detail = f"#{rid} 稍后 {minutes} 分钟（一次性 #{new_id} @ {self._fmt_local(new_due)}，原周期下次 {self._fmt_local(int(nxt.timestamp()))}）"
+        else:
+            self.store.set_due(rid, new_due)
+            new_id = rid
+            detail = f"#{rid} 稍后 {minutes} 分钟 → {self._fmt_local(new_due)}"
+        self.store.add_log(actor, "reminder_snooze", detail)
+        return True, new_id
 
-    async def _broadcast(self, frame: dict[str, Any], sender: str, content: str) -> None:
-        if not self._can_broadcast(sender):
-            await self._reply(frame, "⚠️ 你没有全员通报权限（需要管理员在 ADMIN_USERIDS 中配置，或开启 ALLOW_ALL_BROADCAST）。")
+    def pause_reminder(self, rid: int, actor: str, is_admin: bool = False) -> tuple[bool, str]:
+        row = self.store.get_reminder(rid)
+        if not row:
+            return False, f"没找到提醒 #{rid}"
+        if not is_admin and row["creator"] != actor:
+            return False, "只能操作自己创建的提醒"
+        if not row.get("repeat"):
+            return False, "只有重复提醒可以暂停"
+        if row["status"] != "pending":
+            return False, "这条提醒当前不是在待提醒状态"
+        self.store.pause_reminder(rid)
+        self.store.add_log(actor, "reminder_pause", f"#{rid} {row['content'][:100]}")
+        return True, f"已暂停提醒 #{rid}（{row['content']}），发「恢复提醒 {rid}」可恢复"
+
+    def resume_reminder(self, rid: int, actor: str, is_admin: bool = False) -> tuple[bool, str]:
+        row = self.store.get_reminder(rid)
+        if not row:
+            return False, f"没找到提醒 #{rid}"
+        if not is_admin and row["creator"] != actor:
+            return False, "只能操作自己创建的提醒"
+        if row["status"] != "paused":
+            return False, "这条提醒没有在暂停中"
+        due_dt = datetime.fromtimestamp(int(row["due_at"]), self.tz)
+        now = self.now()
+        guard = 0
+        while due_dt <= now and guard < 1000:
+            due_dt = next_due(due_dt, str(row.get("repeat") or "daily"))
+            guard += 1
+        self.store.resume_reminder(rid, int(due_dt.timestamp()))
+        self.store.add_log(actor, "reminder_resume", f"#{rid} 下次 {due_dt.strftime('%m-%d %H:%M')}")
+        return True, f"已恢复提醒 #{rid}，下次提醒：{due_dt.strftime('%Y-%m-%d %H:%M')}"
+
+    async def _snooze_last_sent(
+        self, frame: dict[str, Any], sender: str, num: str | None, unit: str | None
+    ) -> None:
+        minutes = 10
+        if num:
+            minutes = int(num) * (60 if (unit or "").startswith(("小时", "钟头")) else 1)
+        minutes = max(1, min(minutes, 24 * 60))
+        row = self.store.latest_sent_for_target(sender, int(time.time()) - 48 * 3600)
+        if not row:
+            await self._reply(frame, "最近 48 小时没有发给你的提醒可以稍后～")
             return
-        if not content:
-            await self._reply(frame, "请写上通报内容，例如：通知 明天上午停水，请提前储水")
+        due_at = int(time.time()) + minutes * 60
+        new_id = self.store.add_reminder(
+            creator=row["creator"],
+            target_userid=row["target_userid"],
+            target_name=row["target_name"],
+            content=row["content"],
+            due_at=due_at,
+            repeat=None,
+            chattype=row["chattype"],
+            chatid=row["chatid"],
+        )
+        self.store.add_log(sender, "reminder_snooze", f"#{new_id} 稍后 {minutes} 分钟（原 #{row['id']}）")
+        await self._reply(frame, f"✅ 好的，{minutes} 分钟后再提醒你一次：{row['content']}")
+
+    async def _handle_add_todo(self, frame: dict[str, Any], sender: str, rest: str) -> None:
+        users = await self.app.list_users()
+        assignee_uid = ""
+        assignee_name = ""
+        title = rest.strip()
+        tokens = rest.split(maxsplit=1)
+        first = tokens[0]
+        remainder = tokens[1].strip() if len(tokens) > 1 else ""
+        if first in ("给", "指派") and remainder:
+            tokens2 = remainder.split(maxsplit=1)
+            first = tokens2[0]
+            remainder = tokens2[1].strip() if len(tokens2) > 1 else ""
+        candidate = first.lstrip("@")
+        matched = next(
+            (
+                u for u in users
+                if candidate == str(u.get("userid"))
+                or candidate.casefold() == str(u.get("name", "")).casefold()
+            ),
+            None,
+        )
+        if matched and remainder:
+            assignee_uid = str(matched["userid"])
+            assignee_name = str(matched.get("name") or assignee_uid)
+            title = remainder
+        if not title:
+            await self._reply(frame, "请写待办内容，例如：待办 买菜；待办 张三 交房租")
             return
-        try:
-            await self.broadcast(sender, content)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("全员通报发送失败")
-            await self._reply(frame, f"❌ 全员通报发送失败：{exc}")
-            return
-        preview = content if len(content) <= 60 else content[:60] + "…"
-        await self._reply(frame, f"✅ 已向全员通报：{preview}")
+        tid = self.store.add_todo(
+            creator=sender,
+            title=title,
+            assignee_userid=assignee_uid,
+            assignee_name=assignee_name,
+        )
+        self.store.add_log(sender, "todo_add", f"#{tid} {title}" + (f" → {assignee_name}" if assignee_name else ""))
+        suffix = f"（指派给 {assignee_name}）" if assignee_name else "（全家共享）"
+        await self._reply(frame, f"✅ 已添加待办 #{tid}：{title} {suffix}")
+
+    async def _format_todo_list(self) -> str:
+        rows = self.store.list_todos(include_done=False)
+        if not rows:
+            return "📭 没有未完成的待办。发 `待办 买菜` 添加一条。"
+        lines = ["📝 **未完成待办**"]
+        for r in rows[:30]:
+            who = f" → {r['assignee_name']}" if r["assignee_name"] else ""
+            due = f"（{r['due_date']}）" if r["due_date"] else ""
+            lines.append(f"`#{r['id']}` {r['title']}{who}{due}")
+        lines.append("\n发 `完成 编号` 标记完成")
+        return "\n".join(lines)
 
     def _format_reminder_list(self, sender: str) -> str:
         show_all = self._is_admin(sender) and bool(self.cfg.admin_userids)
-        rows = self.store.list_pending(None if show_all else sender, limit=30)
+        rows = self.store.list_active(None if show_all else sender, limit=40)
         if not rows:
             return "📭 目前没有待提醒的事项。"
         lines = ["📋 **待提醒事项**"]
         for r in rows:
             repeat = f"（{REPEAT_LABELS.get(r['repeat'] or '', '')}）" if r["repeat"] in REPEAT_LABELS else ""
+            paused = "⏸ 已暂停 · " if r["status"] == "paused" else ""
+            who = f"[{r['creator']}] " if show_all and r["creator"] != sender else ""
+            when = "下次 " + self._fmt_local(r["due_at"]) if r["status"] == "paused" else self._fmt_local(r["due_at"])
             lines.append(
-                f"`#{r['id']}` {self._fmt_local(r['due_at'])} → {r['target_name']}：{r['content']}{repeat}"
+                f"`#{r['id']}` {paused}{when} → {r['target_name']}：{r['content']}{repeat} {who}".rstrip()
             )
         return "\n".join(lines)
 
@@ -383,12 +784,32 @@ class Hub:
                 await self.process_due()
             except Exception:  # noqa: BLE001
                 log.exception("处理到期提醒失败")
+            try:
+                await self.process_followups()
+            except Exception:  # noqa: BLE001
+                log.exception("处理回执催办失败")
+            try:
+                await self.process_weather()
+            except Exception:  # noqa: BLE001
+                log.exception("处理天气早报失败")
             self.touch_heartbeat()
             try:
                 await asyncio.wait_for(stop.wait(), timeout=5)
             except asyncio.TimeoutError:
                 pass
         log.info("提醒调度器已停止")
+
+    def _confirm_link(self, row: dict[str, Any]) -> str:
+        if not self.cfg.h5_base_url:
+            return ""
+        token = str(row.get("confirm_token") or "")
+        if not token:
+            import secrets
+
+            token = secrets.token_urlsafe(12)
+            self.store.set_confirm_token(int(row["id"]), token)
+            row["confirm_token"] = token
+        return f"{self.cfg.h5_base_url}/c/{token}"
 
     async def process_due(self) -> None:
         now_ts = int(time.time())
@@ -400,6 +821,10 @@ class Hub:
                 f"⏰ 定时提醒\n{row['content']}\n\n"
                 f"—— 来自 {creator_name} · 原定 {due_dt.strftime('%m-%d %H:%M')}"
             )
+            if row["target_userid"] != "@all":
+                link = self._confirm_link(row)
+                if link:
+                    content += f"\n\n👉 完成后请点：{link}"
             try:
                 await self.app.send_text(row["target_userid"], content)
             except Exception as exc:  # noqa: BLE001
@@ -409,6 +834,7 @@ class Hub:
                 continue
 
             self.store.mark_sent(rid)
+            self.store.add_log("system", "reminder_sent", f"#{rid} → {row['target_name']}：{row['content'][:120]}")
             log.info("提醒 #%s 已发送给 %s（%s）", rid, row["target_name"], row["target_userid"])
 
             if row["repeat"]:
@@ -436,3 +862,36 @@ class Hub:
                     )
                 except Exception as exc:  # noqa: BLE001
                     log.warning("通知创建者失败：%s", exc)
+
+    async def process_followups(self) -> None:
+        now_ts = int(time.time())
+        nag_before = now_ts - max(1, self.cfg.confirm_nag_minutes) * 60
+        for row in self.store.unconfirmed_for_nag(nag_before):
+            rid = int(row["id"])
+            link = self._confirm_link(row)
+            text = f"⏰ 还没确认：{row['content']}"
+            if link:
+                text += f"\n\n完成后请点：{link}"
+            try:
+                await self.app.send_text(row["target_userid"], text)
+                self.store.mark_nagged(rid, now_ts)
+                log.info("提醒 #%s 已催办（%s 未确认）", rid, row["target_name"])
+            except Exception as exc:  # noqa: BLE001
+                self.store.mark_nagged(rid, now_ts)
+                log.warning("催办提醒 #%s 失败：%s", rid, exc)
+
+        esc_before = now_ts - max(1, self.cfg.confirm_escalate_minutes) * 60
+        for row in self.store.unconfirmed_for_escalate(esc_before):
+            rid = int(row["id"])
+            try:
+                await self.app.send_text(
+                    row["creator"],
+                    f"⚠️ 提醒未确认\n你给 {row['target_name']} 的提醒「{row['content']}」"
+                    f"超过 {self.cfg.confirm_escalate_minutes} 分钟仍未确认。",
+                )
+                self.store.mark_escalated(rid, now_ts)
+                self.store.add_log("system", "reminder_escalated", f"#{rid} → 通知创建者 {row['creator']}")
+                log.info("提醒 #%s 未确认，已通知创建者 %s", rid, row["creator"])
+            except Exception as exc:  # noqa: BLE001
+                self.store.mark_escalated(rid, now_ts)
+                log.warning("通知创建者失败 #%s：%s", rid, exc)
