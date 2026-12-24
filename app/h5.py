@@ -53,6 +53,7 @@ ACTION_LABELS = {
     "todo_done": "完成待办",
     "todo_undo": "恢复待办",
     "todo_delete": "删除待办",
+    "todo_sent": "待办提醒",
     "template_add": "添加模板",
     "template_delete": "删除模板",
     "anniversary_add": "添加纪念日",
@@ -574,6 +575,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
             "assignee_userid": t["assignee_userid"],
             "assignee_name": t["assignee_name"],
             "due_date": t["due_date"],
+            "remind_time": t.get("remind_time", ""),
             "done": bool(t["done"]),
             "done_by": t["done_by"],
             "done_by_name": name_map.get(t["done_by"], t["done_by"]),
@@ -617,16 +619,26 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
                 datetime.strptime(due_date, "%Y-%m-%d")
             except ValueError:
                 return _err("日期格式应为 YYYY-MM-DD")
+        raw_remind_time = str(data.get("remind_time", "") or "").strip()
+        remind_time = ""
+        if raw_remind_time:
+            remind_time = hub._norm_hhmm(raw_remind_time)
+            if not remind_time:
+                return _err("提醒时间格式应为 HH:MM，例如 09:00")
+            if not due_date:
+                return _err("设置提醒时间时请同时选择日期")
         tid = hub.store.add_todo(
             creator=user["userid"],
             title=title,
             assignee_userid=assignee_uid,
             assignee_name=assignee_name,
             due_date=due_date,
+            remind_time=remind_time,
         )
         hub.store.add_log(
             user["userid"], "todo_add",
-            f"#{tid} {title}" + (f" → {assignee_name}" if assignee_name else ""),
+            f"#{tid} {title}" + (f" → {assignee_name}" if assignee_name else "")
+            + (f" · {due_date} {remind_time}".rstrip() if due_date else ""),
         )
         row = hub.store.get_todo(tid)
         name_map = {u["userid"]: u["name"] for u in users}
@@ -796,6 +808,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
                         "title": t["title"],
                         "done": bool(t["done"]),
                         "assignee_name": t["assignee_name"],
+                        "remind_time": t.get("remind_time", ""),
                     }
                 )
         # 纪念日属于个人：只显示当前登录用户自己创建的

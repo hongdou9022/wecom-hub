@@ -117,6 +117,7 @@ class Hub:
         self._faq = _Faq()
         self._http: aiohttp.ClientSession | None = None
         self._anniv_retry: dict[int, int] = {}
+        self._todo_retry: dict[int, int] = {}
         self._init_weather_settings()
 
     # ---------- 基础工具 ----------
@@ -1190,7 +1191,8 @@ class Hub:
         lines = ["📝 未完成待办", RULE]
         for r in rows[:30]:
             who = f" → {r['assignee_name']}" if r["assignee_name"] else ""
-            due = f"（{r['due_date']}）" if r["due_date"] else ""
+            when = f"{r['due_date']} {r.get('remind_time') or ''}".strip()
+            due = f"（{when}）" if when else ""
             lines.append(f"#{r['id']}  {r['title']}{who}{due}")
         lines.append("")
         lines.append("发「完成 编号」可标记完成")
@@ -1231,6 +1233,10 @@ class Hub:
                 await self.process_anniversaries()
             except Exception:  # noqa: BLE001
                 log.exception("处理纪念日提醒失败")
+            try:
+                await self.process_todos()
+            except Exception:  # noqa: BLE001
+                log.exception("处理待办提醒失败")
             self.touch_heartbeat()
             try:
                 await asyncio.wait_for(stop.wait(), timeout=5)
@@ -1397,3 +1403,67 @@ class Hub:
             self.store.mark_anniversary_notified(aid, today_s)
             self.store.add_log("system", "anniversary_sent", f"#{aid} {row['title']} · {today_s} · 仅推送创建者")
             log.info("纪念日 #%s「%s」已推送给 %s（%s）", aid, row["title"], creator, today_s)
+
+    async def process_todos(self) -> None:
+        """待办到点提醒：有指派推给被指派人并抄送创建者；未指派推给创建者。"""
+        now = self.now()
+        now_ts = int(now.timestamp())
+        for row in self.store.list_todos(include_done=False):
+            if row.get("done"):
+                continue
+            due_date = str(row.get("due_date") or "").strip()
+            remind_time = str(row.get("remind_time") or "").strip()
+            if not due_date or not remind_time:
+                continue
+            try:
+                due_dt = datetime.strptime(f"{due_date} {remind_time}", "%Y-%m-%d %H:%M").replace(tzinfo=self.tz)
+            except ValueError:
+                continue
+            if due_dt > now:
+                continue
+            # 超过 12 小时不再补推，避免重启后打扰过期待办
+            if now - due_dt > timedelta(hours=12):
+                continue
+            key = f"{due_date} {remind_time}"
+            if str(row.get("last_notified") or "") == key:
+                continue
+            tid = int(row["id"])
+            if self._todo_retry.get(tid, 0) > now_ts:
+                continue
+            creator = str(row.get("creator") or "").strip()
+            assignee_uid = str(row.get("assignee_userid") or "").strip()
+            target = assignee_uid or creator
+            if not target:
+                log.warning("待办 #%s 没有创建者/指派人，跳过提醒", tid)
+                continue
+            assignee_name = str(row.get("assignee_name") or "").strip()
+            lines = [row["title"], f"📅 {due_date} {remind_time}"]
+            if assignee_name:
+                lines.append(f"👤 指派给：{assignee_name}")
+            lines.append("完成后记得在待办里勾选掉～")
+            text = format_card(
+                "📝 待办提醒",
+                "\n".join(lines),
+                f"🕘 {now.strftime('%m-%d %H:%M')} · 小云助手",
+            )
+            sent_primary = False
+            try:
+                await self.app.send_text(target, text)
+                sent_primary = True
+                if assignee_uid and creator and creator != assignee_uid:
+                    copy_text = format_card(
+                        "📝 待办已提醒",
+                        f"已提醒 {assignee_name or '对方'}：{row['title']}\n📅 {due_date} {remind_time}",
+                        f"🕘 {now.strftime('%m-%d %H:%M')} · 小云助手",
+                    )
+                    await self.app.send_text(creator, copy_text)
+            except Exception as exc:  # noqa: BLE001
+                if not sent_primary:
+                    self._todo_retry[tid] = now_ts + 600
+                    log.warning("待办 #%s 提醒失败，10 分钟后重试：%s", tid, exc)
+                    continue
+                log.warning("待办 #%s 已提醒 %s，但抄送创建者失败：%s", tid, target, exc)
+            self._todo_retry.pop(tid, None)
+            self.store.mark_todo_notified(tid, key)
+            self.store.add_log("system", "todo_sent", f"#{tid} {row['title']} · {key}")
+            log.info("待办 #%s「%s」已提醒 %s（%s）", tid, row["title"], target, key)

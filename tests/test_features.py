@@ -502,13 +502,24 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             # 待办
             r = await client.post(
                 "/h5/api/todos",
-                json={"title": "买菜", "assignee_userid": "b", "due_date": "2026-12-25"},
+                json={"title": "买菜", "assignee_userid": "b", "due_date": "2026-12-25", "remind_time": "9:30"},
             )
             assert r.status == 200
-            tid = (await r.json())["todo"]["id"]
+            created_todo = (await r.json())["todo"]
+            tid = created_todo["id"]
+            assert created_todo["remind_time"] == "09:30"
             r = await client.get("/h5/api/todos")
             todos = (await r.json())["todos"]
             assert len(todos) == 1 and todos[0]["assignee_name"] == "乙"
+            assert todos[0]["remind_time"] == "09:30"
+            # 只填提醒时间不填日期 / 时间格式错误 都返回 400
+            r = await client.post("/h5/api/todos", json={"title": "只有时间", "remind_time": "09:30"})
+            assert r.status == 400
+            r = await client.post(
+                "/h5/api/todos",
+                json={"title": "坏时间", "due_date": "2026-12-25", "remind_time": "25:99"},
+            )
+            assert r.status == 400
             r = await client.post(f"/h5/api/todos/{tid}/toggle")
             assert (await r.json())["todo"]["done"] is True
             r = await client.delete(f"/h5/api/todos/{tid}")
@@ -732,6 +743,55 @@ def test_anniversary_lunar_math_and_leap_fallback():
     assert payload and payload["next_date"] > "2026-12-24" and payload["lunar_text"] == "农历闰六月初一"
 
 
+def test_todo_reminder_push_targets_and_dedupe(tmp_path):
+    async def run():
+        cfg, store, hub, fake_app, _ = _make_hub(tmp_path, h5_base_url="https://x.test")
+        now = hub.now()
+        due_dt = now - timedelta(minutes=5)
+        due = due_dt.date().isoformat()
+        remind = due_dt.strftime("%H:%M")
+        t1 = store.add_todo(
+            creator="a", title="交房租", assignee_userid="b", assignee_name="乙",
+            due_date=due, remind_time=remind,
+        )
+        t2 = store.add_todo(creator="a", title="买菜", due_date=due, remind_time=remind)
+        t3 = store.add_todo(creator="a", title="已完成事项", due_date=due, remind_time=remind)
+        store.toggle_todo(t3, "a")
+        store.add_todo(creator="a", title="只日期不提醒", due_date=due)
+        await hub.process_todos()
+
+        msgs_b = [t for uid, t in fake_app.sent if uid == "b"]
+        msgs_a = [t for uid, t in fake_app.sent if uid == "a"]
+        assert len(msgs_b) == 1 and "交房租" in msgs_b[0] and "待办提醒" in msgs_b[0]
+        # 创建者 a：收到指派待办的抄送 + 未指派待办提醒
+        assert len(msgs_a) == 2
+        assert any("待办已提醒" in t and "交房租" in t for t in msgs_a)
+        assert any("待办提醒" in t and "买菜" in t for t in msgs_a)
+        assert not any("已完成事项" in t or "只日期不提醒" in t for _, t in fake_app.sent)
+        assert not any(uid == "@all" for uid, _ in fake_app.sent)
+        assert store.get_todo(t1)["last_notified"] == f"{due} {remind}"
+        assert store.get_todo(t2)["last_notified"] == f"{due} {remind}"
+        assert any(l["action"] == "todo_sent" for l in store.list_logs())
+
+        # 同一日期时间只推一次
+        before = len(fake_app.sent)
+        await hub.process_todos()
+        assert len(fake_app.sent) == before
+
+        # 未到时间的待办不推
+        future = now + timedelta(minutes=5)
+        if future.date() == now.date():
+            store.add_todo(
+                creator="a", title="稍后待办", due_date=future.date().isoformat(),
+                remind_time=future.strftime("%H:%M"),
+            )
+            await hub.process_todos()
+            assert not any("稍后待办" in t for _, t in fake_app.sent)
+        await hub.close()
+
+    asyncio.run(run())
+
+
 def test_message_card_layout_and_short_confirm_link(tmp_path, monkeypatch):
     warnings = [
         {
@@ -936,3 +996,5 @@ def test_h5_uses_custom_modal_not_native_dialogs():
         assert needle in html
     assert "向全员推送" not in html and "向我推送" in html
     assert "annivLunarYear" not in html and "annivCalType" not in html
+    assert 'id="annivYear" type="text" inputmode="numeric"' in html
+    assert 'id="todoTime"' in html and "只填日期不填时间不推送" in html

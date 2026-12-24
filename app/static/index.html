@@ -54,7 +54,7 @@
   h2 { font-size: 17px; margin: 0 0 12px; }
   .card-title { font-size: 15px; font-weight: 700; }
   label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 11px; }
-  input[type="password"], input[type="text"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea {
+  input[type="password"], input[type="text"], input[type="number"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea {
     width: 100%;
     margin-top: 5px;
     padding: 11px 12px;
@@ -164,10 +164,10 @@
   .check input { width: auto; margin: 0; min-height: 0; }
   .two-col { display: flex; gap: 8px; }
   .two-col > * { flex: 1; min-width: 0; }
-  .date3 { display: flex; gap: 8px; }
+  .date3 { display: flex; gap: 8px; align-items: stretch; }
   .date3 > * { min-width: 0; margin-top: 0; }
-  .date3 input { flex: 1.25; }
-  .date3 select { flex: 1; }
+  .date3 input { flex: 1.15; text-align: center; padding-left: 8px; padding-right: 8px; }
+  .date3 select { flex: 1; padding: 11px 26px 11px 8px; background-position: right 8px center; text-align: center; }
   .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 8px; gap: 8px; }
   .sec-title { font-size: 14px; font-weight: 700; }
   .remcard {
@@ -447,14 +447,17 @@
           <button type="submit" class="primary" style="width:auto;padding:0 16px;margin:0;">添加</button>
         </form>
         <div class="two-col">
-          <label class="field">指派给
-            <select id="todoAssignee"></select>
-          </label>
           <label class="field">日期（可选）
             <input id="todoDue" type="date">
           </label>
+          <label class="field">提醒时间（可选）
+            <input id="todoTime" type="time">
+          </label>
         </div>
-        <p class="hint">待办全家共享，所有人可见；机器人也能用「待办 买菜」「完成 1」操作。</p>
+        <label class="field">指派给
+          <select id="todoAssignee"></select>
+        </label>
+        <p class="hint">待办全家共享，所有人可见；机器人也能用「待办 买菜」「完成 1」操作。同时填了日期和提醒时间才会到点推送：有指派就推给被指派人并抄送创建者，未指派就推给创建者；只填日期不填时间不推送。</p>
       </div>
       <div class="card">
         <div class="sec-head" style="margin-top:0;">
@@ -509,7 +512,7 @@
         </label>
         <label class="field">日期 <span id="annivCalHint" class="muted">（公历）</span>
           <div class="date3">
-            <input id="annivYear" type="number" min="1900" max="2099" inputmode="numeric" placeholder="年">
+            <input id="annivYear" type="text" inputmode="numeric" maxlength="4" placeholder="年" autocomplete="off">
             <select id="annivMonth"></select>
             <select id="annivDay"></select>
           </div>
@@ -1153,7 +1156,8 @@
     var parts = [];
     if (t.assignee_name) parts.push('指派：' + t.assignee_name);
     else parts.push('全家共享');
-    if (t.due_date) parts.push('📅 ' + t.due_date);
+    if (t.due_date) parts.push('📅 ' + t.due_date + (t.remind_time ? ' ' + t.remind_time : ''));
+    if (t.remind_time) parts.push('🔔 会提醒');
     parts.push('创建：' + t.creator_name);
     if (t.done && t.done_by_name) parts.push('完成：' + t.done_by_name);
     meta.textContent = parts.join(' · ');
@@ -1186,16 +1190,21 @@
   function addTodo() {
     var title = $('todoTitle').value.trim();
     if (!title) { toast('请填写待办内容'); $('todoTitle').focus(); return; }
+    var dueDate = $('todoDue').value;
+    var remindTime = $('todoTime').value;
+    if (remindTime && !dueDate) { toast('设置提醒时间时请同时选择日期'); $('todoDue').focus(); return; }
     api('/h5/api/todos', {
       method: 'POST',
       body: JSON.stringify({
         title: title,
         assignee_userid: $('todoAssignee').value,
-        due_date: $('todoDue').value
+        due_date: dueDate,
+        remind_time: remindTime
       })
     }).then(function () {
       $('todoTitle').value = '';
       $('todoDue').value = '';
+      $('todoTime').value = '';
       $('todoAssignee').value = '';
       toast('✅ 已添加待办');
       loadTodos();
@@ -1336,7 +1345,7 @@
         '<div class="ev-main"><div class="ev-title"' + (t.done ? ' style="text-decoration:line-through;color:#9aa1b3;"' : '') + '>' +
         esc(t.title) + (t.assignee_name ? ' <span class="muted" style="font-weight:400;">→ ' + esc(t.assignee_name) + '</span>' : '') +
         ' ' + (t.done ? '<span class="badge green">已完成</span>' : '<span class="badge gray">待办</span>') + '</div>' +
-        '<div class="ev-sub">共享待办</div></div>';
+        '<div class="ev-sub">共享待办' + (t.remind_time ? ' · 🔔 ' + esc(t.remind_time) : '') + '</div></div>';
       box.appendChild(div);
     });
   }

@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS todos (
     assignee_userid TEXT NOT NULL DEFAULT '',
     assignee_name TEXT NOT NULL DEFAULT '',
     due_date      TEXT NOT NULL DEFAULT '',
+    remind_time   TEXT NOT NULL DEFAULT '',
+    last_notified TEXT NOT NULL DEFAULT '',
     done          INTEGER NOT NULL DEFAULT 0,
     done_by       TEXT NOT NULL DEFAULT '',
     done_at       INTEGER,
@@ -104,6 +106,11 @@ _REMINDER_MIGRATIONS = {
     "escalated_at": "ALTER TABLE reminders ADD COLUMN escalated_at INTEGER",
 }
 
+_TODO_MIGRATIONS = {
+    "remind_time": "ALTER TABLE todos ADD COLUMN remind_time TEXT NOT NULL DEFAULT ''",
+    "last_notified": "ALTER TABLE todos ADD COLUMN last_notified TEXT NOT NULL DEFAULT ''",
+}
+
 _ANNIVERSARY_MIGRATIONS = {
     "calendar_type": "ALTER TABLE anniversaries ADD COLUMN calendar_type TEXT NOT NULL DEFAULT 'solar'",
     "lunar_year": "ALTER TABLE anniversaries ADD COLUMN lunar_year INTEGER",
@@ -133,6 +140,7 @@ class Store:
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._migrate_reminders()
+            self._migrate_todos()
             self._migrate_anniversaries()
             self._seed_templates()
             self._conn.commit()
@@ -140,6 +148,12 @@ class Store:
     def _migrate_reminders(self) -> None:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(reminders)").fetchall()}
         for col, sql in _REMINDER_MIGRATIONS.items():
+            if col not in cols:
+                self._conn.execute(sql)
+
+    def _migrate_todos(self) -> None:
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(todos)").fetchall()}
+        for col, sql in _TODO_MIGRATIONS.items():
             if col not in cols:
                 self._conn.execute(sql)
 
@@ -527,16 +541,24 @@ class Store:
         assignee_userid: str = "",
         assignee_name: str = "",
         due_date: str = "",
+        remind_time: str = "",
     ) -> int:
         with self._lock:
             cur = self._conn.execute(
                 """INSERT INTO todos
-                   (creator, title, assignee_userid, assignee_name, due_date, done, created_at)
-                   VALUES (?, ?, ?, ?, ?, 0, ?)""",
-                (creator, title, assignee_userid, assignee_name, due_date, int(time.time())),
+                   (creator, title, assignee_userid, assignee_name, due_date, remind_time, done, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 0, ?)""",
+                (creator, title, assignee_userid, assignee_name, due_date, remind_time, int(time.time())),
             )
             self._conn.commit()
             return int(cur.lastrowid)
+
+    def mark_todo_notified(self, todo_id: int, key: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE todos SET last_notified = ? WHERE id = ?", (key, todo_id)
+            )
+            self._conn.commit()
 
     def get_todo(self, todo_id: int) -> dict[str, Any] | None:
         with self._lock:
