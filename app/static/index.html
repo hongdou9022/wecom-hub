@@ -100,15 +100,15 @@
     color: var(--text);
     cursor: pointer;
   }
-  .tabs { display: flex; gap: 6px; margin-bottom: 11px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 5px; margin-bottom: 11px; flex-wrap: nowrap; }
   .tab {
-    flex: 1 1 18%;
-    min-width: 58px;
+    flex: 1 1 0;
+    min-width: 0;
     border: 1px solid var(--border);
     background: var(--card);
     border-radius: 12px;
-    padding: 9px 2px;
-    font-size: 13.5px;
+    padding: 9px 0;
+    font-size: 13px;
     color: var(--muted);
     cursor: pointer;
   }
@@ -249,6 +249,26 @@
   .quick-todo-form button { flex: none; margin-top: 0; width: auto; padding: 0 16px; }
   .weather-state { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.6; }
   .weather-state b { color: var(--primary); }
+  .w-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .w-row input { margin-top: 0; flex: 1; min-width: 0; }
+  .w-remove { flex: none; width: 38px; height: 44px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--danger); font-size: 18px; cursor: pointer; }
+  .w-section-label { font-size: 13px; color: var(--muted); margin: 10px 0 5px; display: flex; justify-content: space-between; align-items: center; }
+  .add-link { background: none; border: 1px dashed #c7d2fe; color: var(--primary); border-radius: 10px; padding: 8px; width: 100%; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .btn-row { display: flex; gap: 8px; margin-top: 4px; }
+  .btn-row .primary, .btn-row .ghost { margin-top: 0; }
+  .btn-row .primary { flex: 1.3; }
+  .btn-row .ghost { flex: 1; }
+  .w-preview { margin: 10px 0 0; background: #f7f8fc; border: 1px solid var(--border); border-radius: 12px; padding: 10px; font-size: 12.5px; white-space: pre-wrap; color: #3a4054; font-family: inherit; display: none; }
+  .anniv-item { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px dashed var(--border); align-items: center; }
+  .anniv-item:last-child { border-bottom: none; }
+  .anniv-days { flex: none; width: 68px; text-align: center; border-radius: 12px; background: #eef2ff; color: var(--primary); padding: 7px 4px; font-weight: 600; font-size: 12px; line-height: 1.3; }
+  .anniv-days b { display: block; font-size: 21px; line-height: 1.15; }
+  .anniv-days.today { background: linear-gradient(135deg, #f97316, #ec4899); color: #fff; }
+  .anniv-days.today b { font-size: 16px; padding: 4px 0; }
+  .anniv-main { flex: 1; min-width: 0; }
+  .anniv-title { font-size: 15px; font-weight: 700; word-break: break-word; }
+  .anniv-meta { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
+  .anniv-note { font-size: 12.5px; color: #4b5163; margin-top: 4px; word-break: break-word; }
   @media (min-width: 560px) {
     .wrap { padding: 0 18px 36px; }
     .hero { margin: 0 -18px 16px; border-radius: 0 0 28px 28px; }
@@ -287,6 +307,7 @@
       <button class="tab active" data-tab="send">发送</button>
       <button class="tab" data-tab="todo">待办</button>
       <button class="tab" data-tab="calendar">日历</button>
+      <button class="tab" data-tab="anniv">纪念日</button>
       <button class="tab" data-tab="history">记录</button>
       <button class="tab hidden" id="adminTabBtn" data-tab="admin">成员</button>
     </nav>
@@ -455,6 +476,39 @@
       </div>
     </div>
 
+    <!-- ============ 纪念日 ============ -->
+    <div id="tab-anniv" class="hidden">
+      <div class="card">
+        <h2>添加纪念日</h2>
+        <label class="field">名称
+          <input id="annivTitle" type="text" maxlength="50" placeholder="例如：结婚纪念日 / 妈妈生日">
+        </label>
+        <div class="two-col">
+          <label class="field">日期
+            <input id="annivDate" type="date">
+          </label>
+          <label class="field">类型
+            <select id="annivKind">
+              <option value="anniversary">纪念日</option>
+              <option value="birthday">生日</option>
+              <option value="other">其他</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">备注（可选）
+          <input id="annivNote" type="text" maxlength="100" placeholder="比如：一起吃饭 / 记得准备礼物">
+        </label>
+        <button id="annivAdd" class="primary">添加纪念日</button>
+      </div>
+      <div class="card">
+        <div class="sec-head" style="margin-top:0;">
+          <span class="card-title">即将到来</span>
+          <span id="annivCount" class="muted" style="font-size:12px;font-weight:400;"></span>
+        </div>
+        <div id="annivList"></div>
+      </div>
+    </div>
+
     <!-- ============ 记录 ============ -->
     <div id="tab-history" class="hidden">
       <div class="card">
@@ -481,19 +535,22 @@
         <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。可随机生成，也可自定义 4–8 位数字；重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
       </div>
       <div class="card">
-        <h2>☀️ 天气早报</h2>
-        <label class="check"><input id="wEnabled" type="checkbox"> 每天定时向全员发送天气早报</label>
-        <div class="two-col">
-          <label class="field">发送时间
-            <input id="wTime" type="time" value="07:30">
-          </label>
-          <label class="field">城市
-            <input id="wCity" type="text" maxlength="20" placeholder="例如：北京">
-          </label>
+        <h2>☀️ 天气推送</h2>
+        <label class="check"><input id="wEnabled" type="checkbox"> 每天定时向全员发送天气（多个城市合并为一条）</label>
+        <div class="w-section-label"><span>城市 / 区县（最多 8 个）</span></div>
+        <div id="wCities"></div>
+        <button id="wAddCity" class="add-link" type="button">＋ 添加城市</button>
+        <div class="w-section-label"><span>每天发送时间（最多 8 个）</span></div>
+        <div id="wTimes"></div>
+        <button id="wAddTime" class="add-link" type="button">＋ 添加时间</button>
+        <div class="btn-row" style="margin-top:12px;">
+          <button id="wSave" class="primary">保存设置</button>
+          <button id="wSendNow" class="ghost">📤 立即发送一次</button>
         </div>
-        <button id="wSave" class="primary">保存天气设置</button>
         <p id="wHint" class="weather-state"></p>
         <p id="wMsg" class="msg"></p>
+        <pre id="wPreview" class="w-preview"></pre>
+        <p class="hint">城市可填「北京」「朝阳区」「上海」等，也能直接填和风城市 ID；保存时自动解析，区县会显示为「北京·朝阳」这样的格式。</p>
       </div>
     </div>
   </section>
@@ -521,6 +578,7 @@
     history: [],
     todos: [],
     templates: [],
+    anniversaries: [],
     h5users: [],
     weather: null,
     logs: [],
@@ -1307,6 +1365,143 @@
     }).catch(function (e) { toast(e.message); });
   }
 
+  // ---------- 纪念日 ----------
+
+  function loadAnniversaries() {
+    return api('/h5/api/anniversaries').then(function (data) {
+      state.anniversaries = data.anniversaries || [];
+      renderAnniversaries();
+    }).catch(function (e) { if (e.status === 401) showLogin('登录已过期，请重新登录'); });
+  }
+
+  function renderAnniversaries() {
+    var box = $('annivList');
+    box.innerHTML = '';
+    var items = state.anniversaries || [];
+    $('annivCount').textContent = items.length ? '· ' + items.length + ' 个' : '';
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">还没有纪念日，记下生日、结婚纪念日吧～</div>';
+      return;
+    }
+    items.forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'anniv-item';
+      var days = document.createElement('div');
+      days.className = 'anniv-days' + (it.is_today ? ' today' : '');
+      if (it.is_today) days.innerHTML = '<b>今天</b>🎉';
+      else days.innerHTML = '<b>' + it.days_until + '</b>天后';
+      var main = document.createElement('div');
+      main.className = 'anniv-main';
+      var title = document.createElement('div');
+      title.className = 'anniv-title';
+      title.textContent = it.title;
+      var kind = document.createElement('span');
+      kind.className = 'badge ' + (it.kind === 'birthday' ? 'warm' : (it.kind === 'other' ? 'gray' : ''));
+      kind.textContent = it.kind_label;
+      kind.style.marginLeft = '5px';
+      title.appendChild(kind);
+      if (it.when_text && !it.is_today) {
+        var wt = document.createElement('span');
+        wt.className = 'anniv-meta';
+        wt.style.marginLeft = '5px';
+        wt.style.fontWeight = '400';
+        wt.textContent = it.when_text;
+        title.appendChild(wt);
+      }
+      var meta = document.createElement('div');
+      meta.className = 'anniv-meta';
+      meta.textContent = '📅 ' + it.date + '（每年 ' + it.next_date.slice(5) + '）· ' + it.creator_name;
+      main.appendChild(title);
+      main.appendChild(meta);
+      if (it.note) {
+        var note = document.createElement('div');
+        note.className = 'anniv-note';
+        note.textContent = it.note;
+        main.appendChild(note);
+      }
+      row.appendChild(days);
+      row.appendChild(main);
+      if (state.user && (state.user.is_admin || it.creator === state.user.userid)) {
+        var del = document.createElement('button');
+        del.className = 'btn-mini plain';
+        del.textContent = '删除';
+        del.onclick = function () {
+          if (!confirm('删除纪念日「' + it.title + '」？')) return;
+          api('/h5/api/anniversaries/' + it.id, { method: 'DELETE' })
+            .then(function () { toast('已删除纪念日'); loadAnniversaries(); if (state.user.is_admin) loadLogs(); })
+            .catch(function (e) { toast(e.message); });
+        };
+        row.appendChild(del);
+      }
+      box.appendChild(row);
+    });
+  }
+
+  function addAnniversary() {
+    var title = $('annivTitle').value.trim();
+    var date = $('annivDate').value;
+    var kind = $('annivKind').value;
+    var note = $('annivNote').value.trim();
+    if (!title) { toast('请填写纪念日名称'); $('annivTitle').focus(); return; }
+    if (!date) { toast('请选择日期'); $('annivDate').focus(); return; }
+    $('annivAdd').disabled = true;
+    api('/h5/api/anniversaries', {
+      method: 'POST',
+      body: JSON.stringify({ title: title, date: date, kind: kind, note: note })
+    }).then(function () {
+      $('annivAdd').disabled = false;
+      $('annivTitle').value = '';
+      $('annivDate').value = '';
+      $('annivNote').value = '';
+      $('annivKind').value = 'anniversary';
+      toast('✅ 已添加纪念日');
+      loadAnniversaries();
+      if (state.user.is_admin) loadLogs();
+    }).catch(function (e) { $('annivAdd').disabled = false; toast(e.message); });
+  }
+
+  // ---------- 天气推送设置（多城市 / 多时间） ----------
+
+  function addWeatherCityRow(value) {
+    var box = $('wCities');
+    if (box.children.length >= 8) { toast('最多配置 8 个城市'); return; }
+    var row = document.createElement('div');
+    row.className = 'w-row';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 30;
+    input.placeholder = '城市或区县，如 北京 / 朝阳区';
+    input.value = value || '';
+    var rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'w-remove';
+    rm.textContent = '×';
+    rm.title = '移除';
+    rm.onclick = function () { row.remove(); };
+    row.appendChild(input);
+    row.appendChild(rm);
+    box.appendChild(row);
+  }
+
+  function addWeatherTimeRow(value) {
+    var box = $('wTimes');
+    if (box.children.length >= 8) { toast('最多配置 8 个时间'); return; }
+    var row = document.createElement('div');
+    row.className = 'w-row';
+    var input = document.createElement('input');
+    input.type = 'time';
+    input.value = value || '07:30';
+    var rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'w-remove';
+    rm.textContent = '×';
+    rm.title = '移除';
+    rm.onclick = function () { row.remove(); };
+    row.appendChild(input);
+    row.appendChild(rm);
+    box.appendChild(row);
+  }
+
   function loadWeather() {
     return api('/h5/api/weather').then(function (data) {
       state.weather = data.weather || null;
@@ -1318,23 +1513,43 @@
     var w = state.weather;
     if (!w) return;
     $('wEnabled').checked = !!w.enabled;
-    $('wTime').value = w.time || '07:30';
-    $('wCity').value = w.city_name || '';
+    var cities = (w.cities && w.cities.length) ? w.cities : [{ name: w.city_name || '', id: w.city_id || '' }];
+    var times = (w.times && w.times.length) ? w.times : [w.time || '07:30'];
+    $('wCities').innerHTML = '';
+    cities.forEach(function (c) { addWeatherCityRow(c.name || c.id || ''); });
+    $('wTimes').innerHTML = '';
+    times.forEach(function (t) { addWeatherTimeRow(t); });
+    if (!$('wCities').children.length) addWeatherCityRow('');
+    if (!$('wTimes').children.length) addWeatherTimeRow('07:30');
+    var cityText = cities.map(function (c) { return c.name || c.id; }).join('、');
+    var timeText = times.join('、');
     var hint = '当前：' + (w.enabled ? '<b>已开启</b>' : '已关闭') +
-      ' · 城市：<b>' + esc(w.city_name) + '</b>' +
-      ' · 下次发送：<b>' + esc(w.next_text || '—') + '</b>' +
+      ' · 城市：<b>' + esc(cityText) + '</b>' +
+      ' · 时间：<b>' + esc(timeText) + '</b>' +
+      ' · 下次推送：<b>' + esc(w.next_text || '—') + '</b>' +
       ' · API Key：' + (w.configured ? '已配置' : '<span style="color:var(--danger)">未配置</span>');
     $('wHint').innerHTML = hint;
   }
 
   function saveWeather() {
-    var time = $('wTime').value;
-    if (!time) { $('wMsg').textContent = '请选择时间'; return; }
+    var cities = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#wCities input'), function (i) {
+      var v = i.value.trim();
+      if (v) cities.push(v);
+    });
+    var times = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#wTimes input'), function (i) {
+      var v = i.value.trim();
+      if (v) times.push(v);
+    });
+    var msg = $('wMsg');
+    msg.textContent = '';
+    if (!cities.length) { msg.textContent = '至少填写一个城市'; return; }
+    if (!times.length) { msg.textContent = '至少填写一个发送时间'; return; }
     $('wSave').disabled = true;
-    $('wMsg').textContent = '';
     api('/h5/api/admin/weather', {
       method: 'POST',
-      body: JSON.stringify({ enabled: $('wEnabled').checked, time: time, city: $('wCity').value.trim() })
+      body: JSON.stringify({ enabled: $('wEnabled').checked, cities: cities, times: times })
     }).then(function (data) {
       $('wSave').disabled = false;
       state.weather = data.weather;
@@ -1343,6 +1558,23 @@
       loadLogs();
     }).catch(function (e) {
       $('wSave').disabled = false;
+      msg.textContent = e.message;
+    });
+  }
+
+  function sendWeatherNow() {
+    var btn = $('wSendNow');
+    btn.disabled = true;
+    $('wMsg').textContent = '';
+    api('/h5/api/admin/weather/send', { method: 'POST', body: '{}' }).then(function (data) {
+      btn.disabled = false;
+      var p = $('wPreview');
+      p.textContent = data.text || '';
+      p.style.display = 'block';
+      toast('✅ 天气已发送给全员');
+      loadLogs();
+    }).catch(function (e) {
+      btn.disabled = false;
       $('wMsg').textContent = e.message;
     });
   }
@@ -1389,12 +1621,13 @@
     document.querySelectorAll('#mainTabs .tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === name);
     });
-    ['send', 'todo', 'calendar', 'history', 'admin'].forEach(function (n) {
+    ['send', 'todo', 'calendar', 'anniv', 'history', 'admin'].forEach(function (n) {
       show($('tab-' + n), n === name);
     });
     if (name === 'send') loadList();
     if (name === 'todo') loadTodos();
     if (name === 'calendar') loadCalendar();
+    if (name === 'anniv') loadAnniversaries();
     if (name === 'history') switchHistoryTab(state.historyTab === 'logs' && state.user.is_admin ? 'logs' : 'history');
     if (name === 'admin') { loadAdminUsers(); loadWeather(); }
   }
@@ -1472,12 +1705,17 @@
   });
   $('calAll').addEventListener('change', function () { state.calAll = this.checked; loadCalendar(); });
 
+  $('annivAdd').addEventListener('click', addAnniversary);
+
   document.querySelectorAll('#historySeg > div').forEach(function (el) {
     el.addEventListener('click', function () { switchHistoryTab(el.dataset.htab); });
   });
   $('hShowAll').addEventListener('change', loadHistory);
 
+  $('wAddCity').addEventListener('click', function () { addWeatherCityRow(''); });
+  $('wAddTime').addEventListener('click', function () { addWeatherTimeRow('07:30'); });
   $('wSave').addEventListener('click', saveWeather);
+  $('wSendNow').addEventListener('click', sendWeatherNow);
 
   loadSession();
 })();

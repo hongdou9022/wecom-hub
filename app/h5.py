@@ -9,7 +9,7 @@ import html
 import json
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,8 @@ ACTION_LABELS = {
     "todo_delete": "删除待办",
     "template_add": "添加模板",
     "template_delete": "删除模板",
+    "anniversary_add": "添加纪念日",
+    "anniversary_delete": "删除纪念日",
     "pin_reset": "重置登录码",
     "pin_change": "修改登录码",
     "weather_update": "天气设置",
@@ -819,7 +821,123 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
             )
         return web.json_response({"ok": True, "logs": out})
 
-    # ---------- 天气早报设置 ----------
+    # ---------- 纪念日 ----------
+
+    ANNIV_KINDS = {"anniversary": "纪念日", "birthday": "生日", "other": "其他"}
+
+    def _anniversary_payload(row: dict[str, Any], today: date, name_map: dict[str, str]) -> dict[str, Any] | None:
+        try:
+            orig = date.fromisoformat(str(row.get("date", "")))
+        except ValueError:
+            return None
+
+        def occurrence(year: int) -> date:
+            try:
+                return orig.replace(year=year)
+            except ValueError:  # 2 月 29 日在平年按 2 月 28 日过
+                return date(year, 2, 28)
+
+        occ = occurrence(today.year)
+        if occ < today:
+            occ = occurrence(today.year + 1)
+        days = (occ - today).days
+        years = occ.year - orig.year
+        kind = row.get("kind") if row.get("kind") in ANNIV_KINDS else "anniversary"
+        if kind == "birthday":
+            when = f"{years} 岁生日" if years > 0 else "生日"
+        elif kind == "anniversary":
+            when = f"{years} 周年" if years > 0 else "纪念日"
+        else:
+            when = f"{years} 周年" if years > 0 else ""
+        if days == 0:
+            when = ("今天 · " + when) if when else "就是今天"
+        return {
+            "id": int(row["id"]),
+            "title": row["title"],
+            "date": row["date"],
+            "kind": kind,
+            "kind_label": ANNIV_KINDS[kind],
+            "note": row.get("note", ""),
+            "creator": row.get("creator", ""),
+            "creator_name": name_map.get(row.get("creator", ""), row.get("creator", "")),
+            "days_until": days,
+            "next_date": occ.isoformat(),
+            "years": years,
+            "is_today": days == 0,
+            "when_text": when,
+        }
+
+    async def list_anniversaries(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        users = await _synced_users()
+        name_map = {u["userid"]: u["name"] for u in users}
+        today = hub.now().date()
+        items = []
+        for row in hub.store.list_anniversaries():
+            item = _anniversary_payload(row, today, name_map)
+            if item:
+                items.append(item)
+        items.sort(key=lambda x: (x["days_until"], x["next_date"], x["id"]))
+        return web.json_response({"ok": True, "today": today.isoformat(), "anniversaries": items})
+
+    async def create_anniversary(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        try:
+            data = await request.json()
+        except Exception:  # noqa: BLE001
+            return _err("请求格式错误")
+        title = str(data.get("title", "")).strip()
+        date_str = str(data.get("date", "")).strip()
+        kind = str(data.get("kind", "anniversary") or "anniversary").strip()
+        note = str(data.get("note", "")).strip()
+        if not title:
+            return _err("请填写纪念日名称")
+        if len(title) > 50:
+            return _err("名称太长（最多 50 字）")
+        try:
+            parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
+        except ValueError:
+            return _err("日期格式应为 YYYY-MM-DD")
+        if parsed.strftime("%Y-%m-%d") != date_str:
+            return _err("日期无效")
+        if kind not in ANNIV_KINDS:
+            kind = "anniversary"
+        if len(note) > 100:
+            return _err("备注太长（最多 100 字）")
+        anniv_id = hub.store.add_anniversary(
+            creator=user["userid"], title=title, date=date_str, kind=kind, note=note
+        )
+        hub.store.add_log(user["userid"], "anniversary_add", f"#{anniv_id} {title} · {date_str}")
+        row = hub.store.get_anniversary(anniv_id)
+        users = await _synced_users()
+        name_map = {u["userid"]: u["name"] for u in users}
+        payload = _anniversary_payload(row, hub.now().date(), name_map) if row else None
+        return web.json_response({"ok": True, "anniversary": payload})
+
+    async def delete_anniversary(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        try:
+            aid = int(request.match_info["aid"])
+        except ValueError:
+            return _err("纪念日编号不正确")
+        row = hub.store.get_anniversary(aid)
+        if not row:
+            return _err("纪念日不存在", 404)
+        if not hub.store.delete_anniversary(aid, user["userid"], is_admin=bool(user.get("is_admin"))):
+            return _err("只能删除自己创建的纪念日（管理员可删任意）", 403)
+        hub.store.add_log(user["userid"], "anniversary_delete", f"#{aid} {row['title']} · {row['date']}")
+        return web.json_response({"ok": True})
+
+    # ---------- 天气推送设置 ----------
 
     async def get_weather(request: web.Request) -> web.Response:
         user, error = await _auth(request)
@@ -841,17 +959,39 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
             return _err("请求格式错误")
         enabled_raw = data.get("enabled", False)
         enabled = enabled_raw in (True, 1, "1", "true", "yes", "on")
+        times = data.get("times") if isinstance(data.get("times"), list) else None
+        cities = data.get("cities") if isinstance(data.get("cities"), list) else None
         time_str = str(data.get("time", "")).strip()
         city = str(data.get("city", "")).strip()
         try:
-            weather = await hub.update_weather_settings(enabled=enabled, time_str=time_str, city=city)
+            weather = await hub.update_weather_settings(
+                enabled=enabled, times=times, cities=cities, time_str=time_str, city=city
+            )
         except WeatherError as exc:
             return _err(str(exc))
+        city_text = "、".join(c["name"] for c in weather["cities"])
+        time_text = "、".join(weather["times"])
         hub.store.add_log(
             user["userid"], "weather_update",
-            f"{'开启' if enabled else '关闭'} · {time_str} · {weather['city_name']}",
+            f"{'开启' if enabled else '关闭'} · {time_text} · {city_text}",
         )
         return web.json_response({"ok": True, "weather": weather})
+
+    async def admin_weather_send(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        if not user.get("is_admin"):
+            return _err("需要管理员权限", 403)
+        try:
+            text = await hub.send_weather_now(user["userid"])
+        except WeatherError as exc:
+            return _err(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("立即发送天气失败")
+            return _err(f"发送失败：{exc}")
+        return web.json_response({"ok": True, "text": text})
 
     # ---------- 修改自己的登录码 ----------
 
@@ -964,9 +1104,13 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
     application.router.add_post("/h5/api/templates", create_template)
     application.router.add_delete("/h5/api/templates/{tid}", delete_template)
     application.router.add_get("/h5/api/calendar", calendar_view)
+    application.router.add_get("/h5/api/anniversaries", list_anniversaries)
+    application.router.add_post("/h5/api/anniversaries", create_anniversary)
+    application.router.add_delete("/h5/api/anniversaries/{aid}", delete_anniversary)
     application.router.add_get("/h5/api/logs", list_logs)
     application.router.add_get("/h5/api/weather", get_weather)
     application.router.add_post("/h5/api/admin/weather", admin_weather)
+    application.router.add_post("/h5/api/admin/weather/send", admin_weather_send)
     application.router.add_post("/h5/api/me/pin", change_own_pin)
     application.router.add_get("/h5/api/admin/users", admin_users)
     application.router.add_post("/h5/api/admin/users/{userid}/pin", admin_reset_pin)

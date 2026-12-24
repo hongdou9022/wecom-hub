@@ -47,11 +47,12 @@ class Config:
     confirm_nag_minutes: int = 30
     confirm_escalate_minutes: int = 60
 
-    # 和风天气（定时天气早报）
+    # 和风天气（定时天气推送）
     qweather_api_key: str = ""
     qweather_city: str = "101010100"
     qweather_city_name: str = "北京"
     weather_time: str = "07:30"
+    weather_times: tuple[str, ...] = ("07:30",)
     weather_enabled: bool = True
 
     log_level: str = "INFO"
@@ -95,6 +96,11 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
         qweather_city=env.get("QWEATHER_CITY", "101010100").strip() or "101010100",
         qweather_city_name=env.get("QWEATHER_CITY_NAME", "北京").strip() or "北京",
         weather_time=env.get("WEATHER_TIME", "07:30").strip() or "07:30",
+        weather_times=tuple(
+            t.strip()
+            for t in env.get("WEATHER_TIMES", env.get("WEATHER_TIME", "07:30")).replace("，", ",").split(",")
+            if t.strip()
+        ) or ("07:30",),
         weather_enabled=_as_bool(env.get("WEATHER_ENABLED"), True),
         log_level=env.get("LOG_LEVEL", "INFO").strip().upper() or "INFO",
     )

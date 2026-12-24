@@ -177,69 +177,245 @@ class Hub:
         self._faq = _Faq(mtime=mtime, rules=rules)
         return rules
 
-    # ---------- 天气设置 ----------
+    # ---------- 天气推送设置（多城市 / 多时间） ----------
+
+    @staticmethod
+    def _norm_hhmm(value: str) -> str | None:
+        m = re.match(r"^(\d{1,2}):(\d{2})$", value.strip())
+        if not m:
+            return None
+        hour, minute = int(m.group(1)), int(m.group(2))
+        if hour > 23 or minute > 59:
+            return None
+        return f"{hour:02d}:{minute:02d}"
+
+    def _weather_cities(self) -> list[dict[str, str]]:
+        raw = self.store.get_setting("weather_cities")
+        if raw:
+            try:
+                data = json.loads(raw)
+                out: list[dict[str, str]] = []
+                for item in data if isinstance(data, list) else []:
+                    if isinstance(item, dict):
+                        cid = str(item.get("id", "")).strip()
+                        name = str(item.get("name", "")).strip()
+                        if cid:
+                            out.append({"id": cid, "name": name or cid})
+                if out:
+                    return out
+            except Exception:  # noqa: BLE001
+                log.warning("weather_cities 配置解析失败，回退到旧配置")
+        city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or self.cfg.qweather_city
+        city_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or self.cfg.qweather_city_name
+        return [{"id": city_id, "name": city_name}]
+
+    def _weather_times(self) -> list[str]:
+        raw = self.store.get_setting("weather_times")
+        if raw:
+            try:
+                data = json.loads(raw)
+                times = []
+                for item in data if isinstance(data, list) else []:
+                    norm = self._norm_hhmm(str(item))
+                    if norm and norm not in times:
+                        times.append(norm)
+                if times:
+                    return times
+            except Exception:  # noqa: BLE001
+                log.warning("weather_times 配置解析失败，回退到旧配置")
+        legacy = self.store.get_setting("weather_time", self.cfg.weather_time) or self.cfg.weather_time
+        norm = self._norm_hhmm(legacy) or "07:30"
+        return [norm]
+
+    def _save_weather_cities(self, cities: list[dict[str, str]]) -> None:
+        self.store.set_setting("weather_cities", json.dumps(cities, ensure_ascii=False))
+
+    def _save_weather_times(self, times: list[str]) -> None:
+        self.store.set_setting("weather_times", json.dumps(times, ensure_ascii=False))
 
     def _init_weather_settings(self) -> None:
         if self.store.get_setting("weather_enabled") is None:
             enabled = "1" if (self.cfg.weather_ready and self.cfg.weather_enabled) else "0"
             self.store.set_setting("weather_enabled", enabled)
-        if self.store.get_setting("weather_time") is None:
-            self.store.set_setting("weather_time", self.cfg.weather_time)
-        if self.store.get_setting("weather_city_id") is None:
-            self.store.set_setting("weather_city_id", self.cfg.qweather_city)
-        if self.store.get_setting("weather_city_name") is None:
-            self.store.set_setting("weather_city_name", self.cfg.qweather_city_name)
-        if self.store.get_setting("weather_next_at") is None:
+        migrated = False
+        if self.store.get_setting("weather_cities") is None:
+            city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or self.cfg.qweather_city
+            city_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or self.cfg.qweather_city_name
+            self._save_weather_cities([{"id": city_id, "name": city_name}])
+            migrated = True
+        if self.store.get_setting("weather_times") is None:
+            times: list[str] = []
+            for item in (self.cfg.weather_times or (self.cfg.weather_time,)):
+                norm = self._norm_hhmm(str(item))
+                if norm and norm not in times:
+                    times.append(norm)
+            if not times:
+                times = ["07:30"]
+            self._save_weather_times(times)
+            migrated = True
+        if migrated or self.store.get_setting("weather_next_at") is None:
             self._recalc_weather_next()
 
     def _recalc_weather_next(self) -> int:
-        hhmm = self.store.get_setting("weather_time", "07:30") or "07:30"
-        try:
-            nxt = next_daily_at(self.now(), hhmm)
-        except Exception:  # noqa: BLE001
-            nxt = next_daily_at(self.now(), "07:30")
+        times = self._weather_times() or ["07:30"]
+        now = self.now()
+        cands = []
+        for hhmm in times:
+            try:
+                cands.append(next_daily_at(now, hhmm))
+            except Exception:  # noqa: BLE001
+                continue
+        nxt = min(cands) if cands else next_daily_at(now, "07:30")
         ts = int(nxt.timestamp())
         self.store.set_setting("weather_next_at", str(ts))
         return ts
 
     def get_weather_settings(self) -> dict[str, Any]:
-        time_str = self.store.get_setting("weather_time", "07:30") or "07:30"
+        cities = self._weather_cities()
+        times = self._weather_times()
         next_at = int(self.store.get_setting("weather_next_at", "0") or 0)
+        first = cities[0] if cities else {"id": "", "name": ""}
         return {
             "enabled": self.store.get_setting("weather_enabled", "0") == "1",
-            "time": time_str,
-            "city_id": self.store.get_setting("weather_city_id", self.cfg.qweather_city) or "",
-            "city_name": self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or "",
+            "times": times,
+            "time": times[0] if times else "",
+            "cities": cities,
+            "city_id": first["id"],
+            "city_name": first["name"],
             "next_at": next_at,
             "next_text": self._fmt_local(next_at) if next_at else "",
             "configured": self.cfg.weather_ready,
         }
 
     async def update_weather_settings(
-        self, *, enabled: bool, time_str: str, city: str
+        self,
+        *,
+        enabled: bool,
+        times: list[str] | None = None,
+        cities: list[Any] | None = None,
+        time_str: str = "",
+        city: str = "",
     ) -> dict[str, Any]:
-        time_str = time_str.strip()
-        m = re.match(r"^(\d{1,2}):(\d{2})$", time_str)
-        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
-            raise WeatherError("时间格式应为 HH:MM，例如 07:30")
-        time_str = f"{int(m.group(1)):02d}:{int(m.group(2)):02d}"
+        # 兼容旧调用：time_str / city 单个值
+        raw_times: list[str] = []
+        if times is not None:
+            raw_times = [str(t).strip() for t in times if str(t).strip()]
+        elif time_str.strip():
+            raw_times = [time_str.strip()]
+        else:
+            raw_times = self._weather_times()
+        norm_times: list[str] = []
+        for item in raw_times:
+            norm = self._norm_hhmm(item)
+            if not norm:
+                raise WeatherError("时间格式应为 HH:MM，例如 07:30")
+            if norm not in norm_times:
+                norm_times.append(norm)
+        if not norm_times:
+            raise WeatherError("至少配置一个发送时间")
+        if len(norm_times) > 8:
+            raise WeatherError("发送时间最多配置 8 个")
+
+        raw_cities: list[Any]
+        if cities is not None:
+            raw_cities = [c for c in cities if (str(c).strip() if not isinstance(c, dict) else str(c.get("id", "") or c.get("name", "")).strip())]
+        elif city.strip():
+            raw_cities = [city]
+        else:
+            raw_cities = self._weather_cities()
+        if not raw_cities:
+            raise WeatherError("至少配置一个城市")
+        if len(raw_cities) > 8:
+            raise WeatherError("城市最多配置 8 个")
         if enabled and not self.cfg.weather_ready:
-            raise WeatherError("未配置 QWEATHER_API_KEY，无法开启天气早报")
-        current_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or ""
-        city = city.strip()
-        city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or ""
-        city_name = current_name
-        if city and city != current_name and city != city_id:
-            if not self.cfg.weather_ready:
-                raise WeatherError("未配置 QWEATHER_API_KEY，无法查询城市")
-            city_id, city_name = await lookup_city(self._get_http(), self.cfg.qweather_api_key, city)
+            raise WeatherError("未配置 QWEATHER_API_KEY，无法开启天气推送")
+
+        existing = self._weather_cities()
+        by_alias: dict[str, dict[str, str]] = {}
+        for c in existing:
+            by_alias[c["id"]] = c
+            by_alias[c["name"]] = c
+        resolved: list[dict[str, str]] = []
+        for item in raw_cities:
+            if isinstance(item, dict):
+                cid = str(item.get("id", "")).strip()
+                name = str(item.get("name", "")).strip()
+                if not cid:
+                    if not name:
+                        continue
+                    if not self.cfg.weather_ready:
+                        raise WeatherError("未配置 QWEATHER_API_KEY，无法查询城市")
+                    cid, resolved_name = await lookup_city(self._get_http(), self.cfg.qweather_api_key, name)
+                    name = resolved_name
+                city_obj = {"id": cid, "name": name or cid}
+            else:
+                keyword = str(item).strip()
+                if not keyword:
+                    continue
+                hit = by_alias.get(keyword)
+                if hit:
+                    city_obj = hit
+                else:
+                    if not self.cfg.weather_ready:
+                        raise WeatherError("未配置 QWEATHER_API_KEY，无法查询城市")
+                    cid, display = await lookup_city(self._get_http(), self.cfg.qweather_api_key, keyword)
+                    city_obj = {"id": cid, "name": display}
+            if all(c["id"] != city_obj["id"] for c in resolved):
+                resolved.append(city_obj)
+        if not resolved:
+            raise WeatherError("至少配置一个有效城市")
+
         self.store.set_setting("weather_enabled", "1" if enabled else "0")
-        self.store.set_setting("weather_time", time_str)
-        self.store.set_setting("weather_city_id", city_id)
-        self.store.set_setting("weather_city_name", city_name)
+        self._save_weather_times(norm_times)
+        self._save_weather_cities(resolved)
         self._recalc_weather_next()
         self.touch_heartbeat()
         return self.get_weather_settings()
+
+    async def _build_weather_digest(self, header: str = "☀️ 天气早报") -> str:
+        cities = self._weather_cities()
+        if not cities:
+            raise WeatherError("还没有配置天气城市")
+        single = len(cities) == 1
+        blocks: list[tuple[str, str]] = []
+        failed: list[str] = []
+        for c in cities:
+            try:
+                text = await fetch_weather_text(
+                    self._get_http(),
+                    self.cfg.qweather_api_key,
+                    c["id"],
+                    c["name"],
+                    with_heading=single,
+                    with_footer=False,
+                )
+                blocks.append((c["name"], text))
+            except Exception as exc:  # noqa: BLE001
+                failed.append(f"{c['name']}（{exc}）")
+        if failed:
+            raise WeatherError("获取天气失败：" + "；".join(failed))
+        if single:
+            lines = [blocks[0][1], "—— 小云助手"]
+            return "\n".join(lines)
+        lines = [header]
+        for name, text in blocks:
+            lines.append("")
+            lines.append(f"【{name}】")
+            lines.append(text)
+        lines.append("")
+        lines.append("—— 小云助手")
+        return "\n".join(lines)
+
+    async def send_weather_now(self, actor: str = "system") -> str:
+        """立即向全员发送一次当前天气（手动触发）。"""
+        if not self.cfg.weather_ready:
+            raise WeatherError("未配置 QWEATHER_API_KEY，无法发送天气")
+        text = await self._build_weather_digest("☀️ 天气速报")
+        await self.app.send_text("@all", text)
+        names = "、".join(c["name"] for c in self._weather_cities())
+        self.store.add_log(actor, "weather_sent", f"手动发送 · {names}")
+        log.info("手动天气推送已发送给全员（%s，by %s）", names, actor)
+        return text
 
     async def process_weather(self) -> None:
         if not self.cfg.weather_ready:
@@ -253,21 +429,18 @@ class Hub:
         now_ts = int(time.time())
         if next_at > now_ts:
             return
-        city_id = self.store.get_setting("weather_city_id", self.cfg.qweather_city) or self.cfg.qweather_city
-        city_name = self.store.get_setting("weather_city_name", self.cfg.qweather_city_name) or self.cfg.qweather_city_name
         try:
-            text = await fetch_weather_text(
-                self._get_http(), self.cfg.qweather_api_key, city_id, city_name
-            )
+            text = await self._build_weather_digest("☀️ 天气早报")
             await self.app.send_text("@all", text)
         except Exception as exc:  # noqa: BLE001
-            log.warning("天气早报发送失败，10 分钟后重试：%s", exc)
+            log.warning("天气推送发送失败，10 分钟后重试：%s", exc)
             self.store.set_setting("weather_next_at", str(now_ts + 600))
             return
-        log.info("天气早报已发送给全员（%s）", city_name)
-        self.store.add_log("system", "weather_sent", f"{city_name} · {self._fmt_local(now_ts)}")
+        names = "、".join(c["name"] for c in self._weather_cities())
+        log.info("天气推送已发送给全员（%s）", names)
+        self.store.add_log("system", "weather_sent", f"自动 · {names} · {self._fmt_local(now_ts)}")
         ts = self._recalc_weather_next()
-        log.info("下一次天气早报：%s", self._fmt_local(ts))
+        log.info("下一次天气推送：%s", self._fmt_local(ts))
 
     # ---------- 企业微信机器人回调 ----------
 
@@ -355,6 +528,18 @@ class Hub:
         if cmd in {"我是谁", "谁", "id", "ID", "我的id"}:
             role = "（管理员）" if self._is_admin(sender) else ""
             await self._reply(frame, f"你的 userid：`{sender}` {role}")
+            return
+
+        if cmd in {"天气", "查天气", "天气怎么样", "今天天气"}:
+            if not self.cfg.weather_ready:
+                await self._reply(frame, "⚠️ 未配置和风天气 API Key。")
+                return
+            try:
+                text = await self._build_weather_digest("☀️ 天气速报")
+            except WeatherError as exc:
+                await self._reply(frame, f"⚠️ {exc}")
+                return
+            await self._reply(frame, text)
             return
 
         if cmd.startswith(("提醒列表", "我的提醒", "列表")):

@@ -12,7 +12,7 @@ import pytest
 from app.config import Config
 from app.service import Hub
 from app.store import Store
-from app.weather import next_daily_at
+from app.weather import WeatherError, lookup_city, next_daily_at
 
 TZ = ZoneInfo("Asia/Shanghai")
 
@@ -163,11 +163,19 @@ def test_bot_commands(tmp_path, monkeypatch):
     async def fake_lookup(session, key, keyword):
         return "101020100", "上海"
 
+    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
+        return f"☀️ 天气早报 · {city_name}\n现在 晴 5℃\n—— 小云助手"
+
     monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
 
     async def run():
         cfg, store, hub, fake_app, fake_ws = _make_hub(tmp_path, qweather_api_key="k", h5_base_url="https://x.test")
         await hub.on_authenticated()
+
+        # 查天气
+        await hub.on_text(_frame("a", "天气"))
+        assert "天气早报" in fake_ws.replies[-1] and "现在 晴 5℃" in fake_ws.replies[-1]
 
         # 立即单发
         await hub.on_text(_frame("a", "发 乙 今晚不回家吃饭"))
@@ -228,11 +236,148 @@ def test_bot_commands(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
-def test_h5_new_features_flow(tmp_path, monkeypatch):
+def test_lookup_city_district_display():
+    class FakeResp:
+        def __init__(self, data):
+            self._data = data
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self, content_type=None):
+            return self._data
+
+    class FakeSession:
+        def __init__(self, data):
+            self._data = data
+
+        def get(self, *args, **kwargs):
+            return FakeResp(self._data)
+
+    district = {
+        "code": "200",
+        "location": [{"id": "101010300", "name": "朝阳", "adm2": "北京", "adm1": "北京市"}],
+    }
+    city = {
+        "code": "200",
+        "location": [{"id": "101010100", "name": "北京", "adm2": "北京", "adm1": "北京市"}],
+    }
+    assert asyncio.run(lookup_city(FakeSession(district), "k", "朝阳区")) == ("101010300", "北京·朝阳")
+    assert asyncio.run(lookup_city(FakeSession(city), "k", "北京")) == ("101010100", "北京（北京市）")
+
+
+def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
+    mapping = {
+        "北京": ("101010100", "北京（北京市）"),
+        "朝阳区": ("101010300", "北京·朝阳"),
+        "上海": ("101020100", "上海（上海市）"),
+    }
+
     async def fake_lookup(session, key, keyword):
-        return "101020100", "上海"
+        if keyword in mapping:
+            return mapping[keyword]
+        raise WeatherError(f"找不到城市「{keyword}」")
+
+    calls = []
+
+    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
+        calls.append((city_id, city_name, with_heading, with_footer))
+        lines = []
+        if with_heading:
+            lines.append(f"☀️ 天气早报 · {city_name}")
+        lines.append(f"现在 晴 {city_id}℃（体感 5℃）")
+        lines.append("今天 晴 1~10℃ · 微风1级")
+        lines.append("湿度 40% · 日出 07:30 / 日落 16:54")
+        if with_footer:
+            lines.append("—— 小云助手")
+        return "\n".join(lines)
 
     monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+
+    async def run():
+        cfg, store, hub, fake_app, _ = _make_hub(
+            tmp_path, qweather_api_key="k", h5_base_url="https://x.test"
+        )
+        w = hub.get_weather_settings()
+        assert w["times"] == ["07:30"] and w["cities"][0]["id"] == "101010100"
+
+        w2 = await hub.update_weather_settings(
+            enabled=True, times=["7:30", "21:00", "7:30"], cities=["朝阳区", "上海", "上海"]
+        )
+        assert w2["times"] == ["07:30", "21:00"]
+        assert [c["name"] for c in w2["cities"]] == ["北京·朝阳", "上海（上海市）"]
+        assert w2["next_at"] > int(time.time())
+        assert w2["next_at"] <= int(time.time()) + 86400
+
+        text = await hub.send_weather_now("a")
+        assert "【北京·朝阳】" in text and "【上海（上海市）】" in text
+        assert "—— 小云助手" in text and "天气速报" in text
+        assert fake_app.sent[-1][0] == "@all"
+        # 多城市时每块不带独立标题和页脚
+        assert all(not heading and not footer for _, _, heading, footer in calls[-2:])
+        assert "手动发送" in store.list_logs(1)[0]["detail"]
+
+        # 定时触发：下一次时间重算到未来
+        store.set_setting("weather_next_at", "1")
+        await hub.process_weather()
+        assert fake_app.sent[-1][0] == "@all"
+        assert "【北京·朝阳】" in fake_app.sent[-1][1] and "天气早报" in fake_app.sent[-1][1]
+        assert int(store.get_setting("weather_next_at")) > int(time.time())
+        assert "自动" in store.list_logs(1)[0]["detail"]
+
+        # 获取失败：10 分钟后重试，不发送
+        async def boom(*args, **kwargs):
+            raise WeatherError("接口超时")
+
+        monkeypatch.setattr("app.service.fetch_weather_text", boom)
+        sent_count = len(fake_app.sent)
+        store.set_setting("weather_next_at", "1")
+        await hub.process_weather()
+        assert len(fake_app.sent) == sent_count
+        retry_at = int(store.get_setting("weather_next_at"))
+        assert int(time.time()) + 580 <= retry_at <= int(time.time()) + 620
+
+        # 校验
+        for bad_kwargs in (
+            {"times": [], "cities": ["北京"]},
+            {"times": ["25:00"], "cities": ["北京"]},
+            {"times": ["07:30"], "cities": []},
+            {"times": ["07:30"], "cities": [f"城市{i}" for i in range(9)]},
+        ):
+            with pytest.raises(WeatherError):
+                await hub.update_weather_settings(enabled=True, **bad_kwargs)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_h5_new_features_flow(tmp_path, monkeypatch):
+    lookup_map = {
+        "上海": ("101020100", "上海（上海市）"),
+        "朝阳区": ("101010300", "北京·朝阳"),
+        "北京": ("101010100", "北京（北京市）"),
+    }
+
+    async def fake_lookup(session, key, keyword):
+        return lookup_map.get(keyword, ("101020100", keyword))
+
+    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
+        lines = []
+        if with_heading:
+            lines.append(f"☀️ 天气早报 · {city_name}")
+        lines.append(f"现在 晴 {city_id}℃（体感 5℃）")
+        lines.append("今天 晴 1~10℃ · 微风1级")
+        lines.append("湿度 40% · 日出 07:30 / 日落 16:54")
+        if with_footer:
+            lines.append("—— 小云助手")
+        return "\n".join(lines)
+
+    monkeypatch.setattr("app.service.lookup_city", fake_lookup)
+    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
 
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
@@ -354,30 +499,93 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             days = (await r.json())["days"]
             assert days  # 有活动日期
 
+            # 纪念日
+            today = hub.now().date()
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={
+                    "title": "结婚纪念日",
+                    "date": f"{today.year - 5}-{today.month:02d}-{today.day:02d}",
+                    "kind": "anniversary",
+                    "note": "一起吃顿饭",
+                },
+            )
+            assert r.status == 200
+            today_anniv = (await r.json())["anniversary"]
+            assert today_anniv["is_today"] is True and today_anniv["days_until"] == 0
+            assert today_anniv["years"] == 5 and "今天 · 5 周年" in today_anniv["when_text"]
+            tomorrow = today + timedelta(days=1)
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={
+                    "title": "妈妈生日",
+                    "date": f"1990-{tomorrow.month:02d}-{tomorrow.day:02d}",
+                    "kind": "birthday",
+                    "note": "",
+                },
+            )
+            assert r.status == 200
+            bday = (await r.json())["anniversary"]
+            assert bday["days_until"] == 1 and bday["kind_label"] == "生日" and "岁生日" in bday["when_text"]
+            r = await client.post("/h5/api/anniversaries", json={"title": "坏日期", "date": "2026-13-99"})
+            assert r.status == 400
+            r = await client.post("/h5/api/anniversaries", json={"title": "", "date": str(today)})
+            assert r.status == 400
+            r = await client.get("/h5/api/anniversaries")
+            items = (await r.json())["anniversaries"]
+            assert [x["days_until"] for x in items] == [0, 1]
+            anniv_today_id = items[0]["id"]
+
             # 操作日志（管理员）
             r = await client.get("/h5/api/logs")
             assert r.status == 200
             logs = (await r.json())["logs"]
             actions = {l["action"] for l in logs}
-            assert {"reminder_create", "broadcast", "todo_add", "template_add"} <= actions
+            assert {"reminder_create", "broadcast", "todo_add", "template_add", "anniversary_add"} <= actions
 
-            # 天气设置
+            # 天气设置：多城市 / 多时间 / 立即发送
             r = await client.get("/h5/api/weather")
             w = (await r.json())["weather"]
             assert w["configured"] is True and w["city_name"] == "北京"
+            assert w["times"] == ["07:30"] and len(w["cities"]) == 1
             r = await client.post(
                 "/h5/api/admin/weather",
-                json={"enabled": True, "time": "7:05", "city": "上海"},
+                json={"enabled": True, "times": ["7:05", "21:00"], "cities": ["上海", "朝阳区"]},
             )
             assert r.status == 200
             w2 = (await r.json())["weather"]
-            assert w2["time"] == "07:05" and w2["city_name"] == "上海" and w2["enabled"] is True
+            assert w2["times"] == ["07:05", "21:00"] and w2["enabled"] is True
+            assert w2["time"] == "07:05" and w2["city_name"] == "上海（上海市）"
+            assert [c["name"] for c in w2["cities"]] == ["上海（上海市）", "北京·朝阳"]
+            # 再次提交已解析的显示名应原样复用，不重新查询
             r = await client.post(
-                "/h5/api/admin/weather", json={"enabled": True, "time": "25:00", "city": "上海"}
+                "/h5/api/admin/weather",
+                json={"enabled": True, "times": ["07:05"], "cities": ["上海（上海市）"]},
+            )
+            assert r.status == 200
+            w3 = (await r.json())["weather"]
+            assert [c["id"] for c in w3["cities"]] == ["101020100"]
+            # 改回两个城市再测立即发送
+            r = await client.post(
+                "/h5/api/admin/weather",
+                json={"enabled": True, "times": ["07:05", "21:00"], "cities": ["上海", "朝阳区"]},
+            )
+            assert r.status == 200
+            r = await client.post(
+                "/h5/api/admin/weather", json={"enabled": True, "times": ["25:00"], "cities": ["上海"]}
             )
             assert r.status == 400
+            r = await client.post("/h5/api/admin/weather/send", json={})
+            assert r.status == 200
+            sent_text = (await r.json())["text"]
+            assert "【上海（上海市）】" in sent_text and "【北京·朝阳】" in sent_text
+            assert fake_app.sent[-1][0] == "@all"
+            assert "天气速报" in sent_text
+            r = await client.get("/h5/api/logs")
+            actions = {l["action"] for l in (await r.json())["logs"]}
+            assert {"weather_update", "weather_sent"} <= actions
 
-            # 普通成员不能看日志 / 改天气
+            # 普通成员不能看日志 / 改天气 / 立即发天气 / 删他人纪念日
             r = await client.post("/h5/api/login", json={"userid": "b", "pin": "000000"})
             assert r.status == 401
             r = await client.post("/h5/api/admin/users/b/pin", json={"pin": "2468"})
@@ -388,7 +596,15 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             use(member_token)
             r = await client.get("/h5/api/logs")
             assert r.status == 403
-            r = await client.post("/h5/api/admin/weather", json={"enabled": True, "time": "07:30", "city": "上海"})
+            r = await client.post(
+                "/h5/api/admin/weather", json={"enabled": True, "times": ["07:30"], "cities": ["上海"]}
+            )
+            assert r.status == 403
+            r = await client.post("/h5/api/admin/weather/send", json={})
+            assert r.status == 403
+            r = await client.get("/h5/api/anniversaries")
+            assert r.status == 200 and len((await r.json())["anniversaries"]) == 2
+            r = await client.delete(f"/h5/api/anniversaries/{anniv_today_id}")
             assert r.status == 403
             r = await client.post("/h5/api/broadcast", json={"content": "成员也能发全员"})
             assert r.status == 200

@@ -68,6 +68,17 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS anniversaries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'anniversary',
+    note        TEXT NOT NULL DEFAULT '',
+    creator     TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_anniv_month_day ON anniversaries(date);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     ts      INTEGER NOT NULL,
@@ -565,6 +576,45 @@ class Store:
             elif not is_admin and row["created_by"] != actor:
                 return False
             self._conn.execute("DELETE FROM templates WHERE id = ?", (template_id,))
+            self._conn.commit()
+            return True
+
+    # ---------- 纪念日 ----------
+
+    def add_anniversary(
+        self, *, creator: str, title: str, date: str, kind: str = "anniversary", note: str = ""
+    ) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO anniversaries (title, date, kind, note, creator, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (title, date, kind, note, creator, int(time.time())),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def get_anniversary(self, anniv_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM anniversaries WHERE id = ?", (anniv_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_anniversaries(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM anniversaries ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_anniversary(self, anniv_id: int, actor: str, is_admin: bool = False) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT creator FROM anniversaries WHERE id = ?", (anniv_id,)
+            ).fetchone()
+            if not row:
+                return False
+            if not is_admin and row["creator"] != actor:
+                return False
+            self._conn.execute("DELETE FROM anniversaries WHERE id = ?", (anniv_id,))
             self._conn.commit()
             return True
 

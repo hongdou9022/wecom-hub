@@ -54,17 +54,30 @@ async def lookup_city(session: aiohttp.ClientSession, api_key: str, keyword: str
     loc = locs[0]
     city_id = str(loc.get("id", ""))
     name = str(loc.get("name") or keyword)
+    adm2 = str(loc.get("adm2") or "")
     adm1 = str(loc.get("adm1") or "")
-    display = name if (not adm1 or adm1 == name) else f"{name}（{adm1}）"
+    # 区县：name=朝阳, adm2=北京, adm1=北京市；城市：name=北京, adm2=北京, adm1=北京市
+    if adm2 and adm2 != name:
+        display = f"{adm2}·{name}"
+    elif adm1 and adm1 != name:
+        display = f"{name}（{adm1}）"
+    else:
+        display = name
     if not city_id:
         raise WeatherError("城市查询结果缺少城市ID")
     return city_id, display
 
 
 async def fetch_weather_text(
-    session: aiohttp.ClientSession, api_key: str, city_id: str, city_name: str
+    session: aiohttp.ClientSession,
+    api_key: str,
+    city_id: str,
+    city_name: str,
+    *,
+    with_heading: bool = True,
+    with_footer: bool = True,
 ) -> str:
-    """拉取实时 + 今日预报，拼成早报文本。"""
+    """拉取实时 + 今日预报，拼成天气文本。"""
     if not api_key:
         raise WeatherError("未配置 QWEATHER_API_KEY")
     params = {"location": city_id, "key": api_key, "lang": "zh"}
@@ -87,7 +100,9 @@ async def fetch_weather_text(
         s = str(v).strip() if v is not None else ""
         return s if s else default
 
-    lines = [f"☀️ 天气早报 · {city_name}"]
+    lines: list[str] = []
+    if with_heading:
+        lines.append(f"☀️ 天气早报 · {city_name}")
     lines.append(
         f"现在 {_s(now.get('text'))} {_s(now.get('temp'))}℃（体感 {_s(now.get('feelsLike'))}℃）"
     )
@@ -106,5 +121,6 @@ async def fetch_weather_text(
             sunset = sunset[11:16]
         extra += f" · 日出 {sunrise} / 日落 {sunset}"
     lines.append(extra)
-    lines.append("—— 小云助手")
+    if with_footer:
+        lines.append("—— 小云助手")
     return "\n".join(lines)
