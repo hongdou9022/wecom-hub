@@ -664,9 +664,15 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_anniversaries(self) -> list[dict[str, Any]]:
+    def list_anniversaries(self, creator: str | None = None) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM anniversaries"
+        params: tuple[Any, ...] = ()
+        if creator is not None:
+            sql += " WHERE creator = ?"
+            params = (creator,)
+        sql += " ORDER BY id DESC"
         with self._lock:
-            rows = self._conn.execute("SELECT * FROM anniversaries ORDER BY id DESC").fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
     def delete_anniversary(self, anniv_id: int, actor: str, is_admin: bool = False) -> bool:

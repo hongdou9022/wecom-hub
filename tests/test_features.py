@@ -573,9 +573,7 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
                     "title": "农历生日",
                     "kind": "birthday",
                     "calendar_type": "lunar",
-                    "lunar_year": 1990,
-                    "lunar_month": 1,
-                    "lunar_day": 1,
+                    "date": "1990-01-01",
                     "is_leap": False,
                     "remind_time": "8:30",
                     "remind_enabled": True,
@@ -593,7 +591,7 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
                 "/h5/api/anniversaries",
                 json={
                     "title": "错闰月", "kind": "birthday", "calendar_type": "lunar",
-                    "lunar_year": 2026, "lunar_month": 6, "lunar_day": 1, "is_leap": True,
+                    "date": "2026-06-01", "is_leap": True,
                 },
             )
             assert r.status == 400 and "闰月" in (await r.json())["error"]
@@ -606,6 +604,9 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             cal_days = (await r.json())["days"]
             today_cal = cal_days.get(today.isoformat(), {})
             assert any(a["title"] == "结婚纪念日" for a in today_cal.get("anniversaries", []))
+            # 农历按“年月日直接填农历”解释：1990-01-01 即农历 1990 年正月初一
+            assert lunar_anniv["lunar_month"] == 1 and lunar_anniv["lunar_day"] == 1
+            assert lunar_anniv["date"] == "1990-01-27"  # 农历 1990 正月初一对应的公历日期
             r = await client.get(f"/h5/api/calendar?month={lunar_anniv['next_date'][:7]}")
             cal_days = (await r.json())["days"]
             lunar_day = cal_days.get(lunar_anniv["next_date"], {})
@@ -678,7 +679,26 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             r = await client.post("/h5/api/admin/weather/send", json={})
             assert r.status == 403
             r = await client.get("/h5/api/anniversaries")
-            assert r.status == 200 and len((await r.json())["anniversaries"]) == 3
+            # 纪念日属于个人：普通成员看不到管理员创建的纪念日
+            assert r.status == 200 and len((await r.json())["anniversaries"]) == 0
+            r = await client.get(f"/h5/api/calendar?month={today.strftime('%Y-%m')}")
+            cal_days = (await r.json())["days"]
+            assert not any(
+                a["title"] == "结婚纪念日"
+                for day_data in cal_days.values()
+                for a in day_data.get("anniversaries", [])
+            )
+            # 成员可以创建自己的纪念日，且只有本人可见
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={
+                    "title": "乙的生日", "kind": "birthday",
+                    "date": f"{today.year - 30}-{today.month:02d}-{today.day:02d}",
+                },
+            )
+            assert r.status == 200
+            r = await client.get("/h5/api/anniversaries")
+            assert [a["title"] for a in (await r.json())["anniversaries"]] == ["乙的生日"]
             r = await client.delete(f"/h5/api/anniversaries/{anniv_today_id}")
             assert r.status == 403
             r = await client.post("/h5/api/broadcast", json={"content": "成员也能发全员"})
@@ -856,16 +876,27 @@ def test_anniversary_push_time_switch_and_dedupe(tmp_path):
             date=f"{today.year - 30}-{today.month:02d}-{today.day:02d}",
             kind="birthday", calendar_type="solar", remind_time="00:00", remind_enabled=False,
         )
+        bid = store.add_anniversary(
+            creator="b", title="乙的生日",
+            date=f"{today.year - 28}-{today.month:02d}-{today.day:02d}",
+            kind="birthday", calendar_type="solar", remind_time="00:00", remind_enabled=True,
+        )
         await hub.process_anniversaries()
-        sent = [t for uid, t in fake_app.sent if uid == "@all"]
+        # 纪念日属于个人：只推给创建者，不再全员 @all
+        sent = [t for uid, t in fake_app.sent if uid == "a"]
         assert len(sent) == 1
         assert sent[0].startswith("🎂 纪念日提醒\n━━━━━━━━━━━━━━\n今天是「结婚纪念日」")
         assert "5 周年" in sent[0] and "━━━━━━━━━━━━━━" in sent[0] and "小云助手" in sent[0]
+        sent_b = [t for uid, t in fake_app.sent if uid == "b"]
+        assert len(sent_b) == 1 and "乙的生日" in sent_b[0]
+        assert not any(uid == "@all" for uid, _ in fake_app.sent)
         assert store.get_anniversary(aid)["last_notified"] == today.isoformat()
+        assert store.get_anniversary(bid)["last_notified"] == today.isoformat()
         assert any(l["action"] == "anniversary_sent" for l in store.list_logs())
         # 同一天不重复推送
         await hub.process_anniversaries()
-        assert len([t for uid, t in fake_app.sent if uid == "@all"]) == 1
+        assert len([t for uid, t in fake_app.sent if uid == "a"]) == 1
+        assert len([t for uid, t in fake_app.sent if uid == "b"]) == 1
 
         # 还没到推送时间：不发送
         future = hub.now() + timedelta(minutes=5)
@@ -897,5 +928,11 @@ def test_h5_uses_custom_modal_not_native_dialogs():
     root = Path(__file__).resolve().parents[1]
     html = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
     assert not re.search(r"\b(confirm|prompt|alert)\s*\(", html)
-    for needle in ('id="modalMask"', "function uiConfirm", "function uiPrompt", 'id="annivCalType"', 'id="annivTime"', 'id="annivRemind"'):
+    for needle in (
+        'id="modalMask"', "function uiConfirm", "function uiPrompt",
+        'id="annivLunar"', 'id="annivYear"', 'id="annivMonth"', 'id="annivDay"',
+        'id="annivTime"', 'id="annivRemind"',
+    ):
         assert needle in html
+    assert "向全员推送" not in html and "向我推送" in html
+    assert "annivLunarYear" not in html and "annivCalType" not in html

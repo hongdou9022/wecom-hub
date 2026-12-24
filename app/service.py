@@ -1362,7 +1362,7 @@ class Hub:
                 log.warning("通知创建者失败 #%s：%s", rid, exc)
 
     async def process_anniversaries(self) -> None:
-        """纪念日当天按各自设置的推送时间向全员发送一次提醒。"""
+        """纪念日当天按各自设置的推送时间只向创建者本人发送一次提醒。"""
         now = self.now()
         today = now.date()
         today_s = today.isoformat()
@@ -1380,16 +1380,20 @@ class Hub:
             if str(row.get("last_notified") or "") == today_s:
                 continue
             aid = int(row["id"])
+            creator = str(row.get("creator") or "").strip()
+            if not creator:
+                log.warning("纪念日 #%s 没有创建者，跳过推送", aid)
+                continue
             if self._anniv_retry.get(aid, 0) > now_ts:
                 continue
             try:
                 text = anniversary_message(row, today)
-                await self.app.send_text("@all", text)
+                await self.app.send_text(creator, text)
             except Exception as exc:  # noqa: BLE001
                 self._anniv_retry[aid] = now_ts + 600
                 log.warning("纪念日 #%s 推送失败，10 分钟后重试：%s", aid, exc)
                 continue
             self._anniv_retry.pop(aid, None)
             self.store.mark_anniversary_notified(aid, today_s)
-            self.store.add_log("system", "anniversary_sent", f"#{aid} {row['title']} · {today_s}")
-            log.info("纪念日 #%s「%s」已推送（%s）", aid, row["title"], today_s)
+            self.store.add_log("system", "anniversary_sent", f"#{aid} {row['title']} · {today_s} · 仅推送创建者")
+            log.info("纪念日 #%s「%s」已推送给 %s（%s）", aid, row["title"], creator, today_s)

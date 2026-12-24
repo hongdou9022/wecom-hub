@@ -19,8 +19,8 @@ from .anniversaries import (
     KIND_LABELS,
     anniversary_occurrence,
     anniversary_payload,
+    lunar_md_text,
     lunar_to_solar_strict,
-    solar_to_lunar,
 )
 from .config import Config
 from .pins import gen_pin, hash_pin, verify_pin
@@ -798,9 +798,9 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
                         "assignee_name": t["assignee_name"],
                     }
                 )
-        # 纪念日（公历/农历）按天匹配，加入对应日期
+        # 纪念日属于个人：只显示当前登录用户自己创建的
+        anniversaries = hub.store.list_anniversaries(user["userid"])
         days_in_month = (end.date() - start.date()).days
-        anniversaries = hub.store.list_anniversaries()
         for offset in range(days_in_month):
             day = start.date() + timedelta(days=offset)
             for row in anniversaries:
@@ -871,7 +871,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         name_map = {u["userid"]: u["name"] for u in users}
         today = hub.now().date()
         items = []
-        for row in hub.store.list_anniversaries():
+        for row in hub.store.list_anniversaries(user["userid"]):
             item = _anniversary_payload(row, today, name_map)
             if item:
                 items.append(item)
@@ -913,55 +913,43 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         lunar_year = lunar_month = lunar_day = None
         is_leap = False
         if calendar_type == "lunar":
-            raw_lm = data.get("lunar_month")
-            raw_ld = data.get("lunar_day")
-            raw_ly = data.get("lunar_year")
-            if raw_lm not in (None, "") and raw_ld not in (None, ""):
-                try:
-                    lm = int(raw_lm)
-                    ld = int(raw_ld)
-                except (TypeError, ValueError):
-                    return _err("农历月/日格式不正确")
-                if raw_ly in (None, ""):
-                    return _err("请填写起始年份（用于计算年龄/周年）")
-                try:
-                    ly = int(raw_ly)
-                except (TypeError, ValueError):
-                    return _err("起始年份格式不正确")
-                if not (1900 <= ly <= 2099):
-                    return _err("起始年份需在 1900–2099 之间")
-                if not (1 <= lm <= 12) or not (1 <= ld <= 30):
-                    return _err("农历月需为 1–12，农历日需为 1–30")
-                raw_leap = data.get("is_leap", False)
-                if isinstance(raw_leap, str):
-                    leap = raw_leap.strip().lower() not in ("", "0", "false", "off", "no")
-                else:
-                    leap = bool(raw_leap)
-                conv = lunar_to_solar_strict(ly, lm, ld, leap)
-                if conv is None:
-                    if leap and lunar_to_solar_strict(ly, lm, 1, True) is None:
-                        return _err(f"{ly} 年没有这个闰月，请把「是否闰月」改为「否」")
-                    # 农历三十遇小月（29 天）按廿九处理
-                    conv = lunar_to_solar_strict(ly, lm, 29, leap)
-                    if conv is None:
-                        return _err("农历日期无效，请检查农历月/日")
-                date_str = conv.isoformat()
-                lunar_year, lunar_month, lunar_day, is_leap = ly, lm, ld, leap
+            # 勾选农历时，date 的 年-月-日 直接按农历解释（如 1990-01-05 = 农历 1990 年正月初五）
+            raw_leap = data.get("is_leap", False)
+            if isinstance(raw_leap, str):
+                leap = raw_leap.strip().lower() not in ("", "0", "false", "off", "no")
             else:
-                # 兼容只传公历 date 的调用：按公历日期换算农历月日
+                leap = bool(raw_leap)
+            if date_str:
                 try:
                     parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
                 except ValueError:
-                    return _err("请填写农历日期或公历日期")
+                    return _err("日期格式应为 YYYY-MM-DD")
                 if parsed.strftime("%Y-%m-%d") != date_str:
                     return _err("日期无效")
-                info = solar_to_lunar(parsed)
-                if not info:
-                    return _err("农历仅支持 1900–2099 年之间的日期")
-                lunar_year, lunar_month, lunar_day, is_leap = (
-                    info["year"], info["month"], info["day"], info["is_leap"],
-                )
+                ly, lm, ld = parsed.year, parsed.month, parsed.day
+            else:
+                # 兼容旧的按 lunar_year/lunar_month/lunar_day 提交方式
+                raw_ly, raw_lm, raw_ld = data.get("lunar_year"), data.get("lunar_month"), data.get("lunar_day")
+                if raw_ly in (None, "") or raw_lm in (None, "") or raw_ld in (None, ""):
+                    return _err("请填写日期")
+                try:
+                    ly, lm, ld = int(raw_ly), int(raw_lm), int(raw_ld)
+                except (TypeError, ValueError):
+                    return _err("日期格式不正确")
+            if not (1900 <= ly <= 2099):
+                return _err("农历年份需在 1900–2099 之间")
+            if not (1 <= lm <= 12) or not (1 <= ld <= 30):
+                return _err("农历月份需为 1–12，日期需为 1–30")
+            conv = lunar_to_solar_strict(ly, lm, ld, leap)
+            if conv is None:
+                if leap and lunar_to_solar_strict(ly, lm, 1, True) is None:
+                    return _err(f"农历 {ly} 年没有闰{lm}月，请取消勾选「闰月」")
+                return _err(f"农历 {ly} 年{lm}月没有{ld}日，请检查日期")
+            date_str = conv.isoformat()
+            lunar_year, lunar_month, lunar_day, is_leap = ly, lm, ld, leap
         else:
+            if not date_str:
+                return _err("请填写日期")
             try:
                 parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
             except ValueError:
@@ -975,7 +963,10 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
             remind_enabled=remind_enabled,
         )
         type_label = "农历" if calendar_type == "lunar" else "公历"
-        date_label = f"农历{lunar_month}月{lunar_day}日" if calendar_type == "lunar" else date_str
+        if calendar_type == "lunar":
+            date_label = "农历" + lunar_md_text(int(lunar_month), int(lunar_day), bool(is_leap))
+        else:
+            date_label = date_str
         hub.store.add_log(
             user["userid"], "anniversary_add",
             f"#{anniv_id} {title} · {date_label} · {type_label} · 当天 {remind_time if remind_enabled else '不推送'}",
@@ -985,7 +976,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         name_map = {u["userid"]: u["name"] for u in users}
         now = hub.now()
         payload = _anniversary_payload(row, now.date(), name_map) if row else None
-        # 新建时若今天就是纪念日且已过今天的推送时间，今天不再补推，避免刚添加就打扰全家
+        # 新建时若今天就是纪念日且已过今天的推送时间，今天不再补推，避免刚添加就打扰自己
         if (
             row and payload and payload["is_today"] and remind_enabled
             and now.strftime("%H:%M") >= remind_time

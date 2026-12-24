@@ -164,6 +164,10 @@
   .check input { width: auto; margin: 0; min-height: 0; }
   .two-col { display: flex; gap: 8px; }
   .two-col > * { flex: 1; min-width: 0; }
+  .date3 { display: flex; gap: 8px; }
+  .date3 > * { min-width: 0; margin-top: 0; }
+  .date3 input { flex: 1.25; }
+  .date3 select { flex: 1; }
   .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 8px; gap: 8px; }
   .sec-title { font-size: 14px; font-weight: 700; }
   .remcard {
@@ -496,71 +500,30 @@
         <label class="field">名称
           <input id="annivTitle" type="text" maxlength="50" placeholder="例如：结婚纪念日 / 妈妈生日">
         </label>
-        <div class="two-col">
-          <label class="field">类型
-            <select id="annivKind">
-              <option value="anniversary">纪念日</option>
-              <option value="birthday">生日</option>
-              <option value="other">其他</option>
-            </select>
-          </label>
-          <label class="field">日期类型
-            <select id="annivCalType">
-              <option value="solar">公历（每年）</option>
-              <option value="lunar">农历（每年）</option>
-            </select>
-          </label>
-        </div>
-        <div id="annivSolarWrap">
-          <label class="field">日期（公历）
-            <input id="annivDate" type="date">
-          </label>
-        </div>
-        <div id="annivLunarWrap" class="hidden">
-          <div class="two-col">
-            <label class="field">起始年份（公历）
-              <input id="annivLunarYear" type="number" min="1900" max="2099" inputmode="numeric" placeholder="如 1990">
-            </label>
-            <label class="field">农历月
-              <select id="annivLunarMonth">
-                <option value="1">正月</option><option value="2">二月</option><option value="3">三月</option>
-                <option value="4">四月</option><option value="5">五月</option><option value="6">六月</option>
-                <option value="7">七月</option><option value="8">八月</option><option value="9">九月</option>
-                <option value="10">十月</option><option value="11">冬月</option><option value="12">腊月</option>
-              </select>
-            </label>
+        <label class="field">类型
+          <select id="annivKind">
+            <option value="anniversary">纪念日</option>
+            <option value="birthday">生日</option>
+            <option value="other">其他</option>
+          </select>
+        </label>
+        <label class="field">日期 <span id="annivCalHint" class="muted">（公历）</span>
+          <div class="date3">
+            <input id="annivYear" type="number" min="1900" max="2099" inputmode="numeric" placeholder="年">
+            <select id="annivMonth"></select>
+            <select id="annivDay"></select>
           </div>
-          <div class="two-col">
-            <label class="field">农历日
-              <select id="annivLunarDay">
-                <option value="1">初一</option><option value="2">初二</option><option value="3">初三</option>
-                <option value="4">初四</option><option value="5">初五</option><option value="6">初六</option>
-                <option value="7">初七</option><option value="8">初八</option><option value="9">初九</option>
-                <option value="10">初十</option><option value="11">十一</option><option value="12">十二</option>
-                <option value="13">十三</option><option value="14">十四</option><option value="15">十五</option>
-                <option value="16">十六</option><option value="17">十七</option><option value="18">十八</option>
-                <option value="19">十九</option><option value="20">二十</option><option value="21">廿一</option>
-                <option value="22">廿二</option><option value="23">廿三</option><option value="24">廿四</option>
-                <option value="25">廿五</option><option value="26">廿六</option><option value="27">廿七</option>
-                <option value="28">廿八</option><option value="29">廿九</option><option value="30">三十</option>
-              </select>
-            </label>
-            <label class="field">是否闰月
-              <select id="annivLunarLeap">
-                <option value="0">否（平月）</option>
-                <option value="1">是（闰月）</option>
-              </select>
-            </label>
-          </div>
-        </div>
+        </label>
+        <label class="check" style="margin: 2px 0 8px;"><input id="annivLunar" type="checkbox"> 勾选后按农历解释上面的年月日</label>
+        <label id="annivLeapWrap" class="check hidden" style="margin: 2px 0 8px;"><input id="annivLeap" type="checkbox"> 闰月（仅该年有闰月且填的是闰月时勾选）</label>
         <label class="field">当天推送时间
           <input id="annivTime" type="time" value="09:00">
         </label>
-        <label class="check" style="margin: 2px 0 10px;"><input id="annivRemind" type="checkbox" checked> 当天按时向全员推送提醒</label>
+        <label class="check" style="margin: 2px 0 10px;"><input id="annivRemind" type="checkbox" checked> 当天按时向我推送提醒</label>
         <label class="field">备注（可选）
           <input id="annivNote" type="text" maxlength="100" placeholder="比如：一起吃饭 / 记得准备礼物">
         </label>
-        <p class="hint">选「农历」可直接选农历月/日（闰月可选），填出生或开始年份用于计算岁数/周年；纪念日当天按上面的时间推送，并显示在「日历」里。</p>
+        <p class="hint">勾选「农历」后，上面填的年月日直接按农历理解（例如 1990 / 1 / 5 就是农历 1990 年正月初五），以后每年到对应的农历月日提醒你。纪念日属于个人：只显示在自己的列表和日历里，提醒也只推给你本人。</p>
         <button id="annivAdd" class="primary">添加纪念日</button>
       </div>
       <div class="card">
@@ -1611,7 +1574,7 @@
       var remind = document.createElement('div');
       remind.className = 'anniv-meta';
       remind.textContent = it.remind_enabled
-        ? '🔔 当天 ' + it.remind_time + ' 向全员推送'
+        ? '🔔 当天 ' + it.remind_time + ' 向我推送'
         : '🔕 当天不推送';
       if (it.calendar_type === 'lunar') {
         var lunarTag = document.createElement('span');
@@ -1649,39 +1612,72 @@
     });
   }
 
-  function toggleAnnivCalType() {
-    var lunar = $('annivCalType').value === 'lunar';
-    show($('annivSolarWrap'), !lunar);
-    show($('annivLunarWrap'), lunar);
+  var ANNIV_MONTHS = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '腊月'];
+  var ANNIV_DAYS = [
+    '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
+    '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
+    '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'
+  ];
+
+  function fillAnnivDateOptions() {
+    var lunar = $('annivLunar').checked;
+    var mSel = $('annivMonth');
+    var dSel = $('annivDay');
+    var oldM = parseInt(mSel.value, 10) || 1;
+    var oldD = parseInt(dSel.value, 10) || 1;
+    mSel.innerHTML = '';
+    for (var m = 1; m <= 12; m++) {
+      var om = document.createElement('option');
+      om.value = String(m);
+      om.textContent = lunar ? ANNIV_MONTHS[m - 1] : (m + ' 月');
+      mSel.appendChild(om);
+    }
+    dSel.innerHTML = '';
+    var maxD = lunar ? 30 : 31;
+    for (var d = 1; d <= maxD; d++) {
+      var od = document.createElement('option');
+      od.value = String(d);
+      od.textContent = lunar ? ANNIV_DAYS[d - 1] : (d + ' 日');
+      dSel.appendChild(od);
+    }
+    mSel.value = String(Math.min(12, Math.max(1, oldM)));
+    dSel.value = String(Math.min(maxD, Math.max(1, oldD)));
+    show($('annivLeapWrap'), lunar);
+    if (!lunar) $('annivLeap').checked = false;
+    $('annivCalHint').textContent = lunar ? '（农历）' : '（公历）';
   }
 
   function addAnniversary() {
     var title = $('annivTitle').value.trim();
     var kind = $('annivKind').value;
-    var calType = $('annivCalType').value;
+    var lunar = $('annivLunar').checked;
     var remindTime = $('annivTime').value || '09:00';
     var remindEnabled = $('annivRemind').checked;
     var note = $('annivNote').value.trim();
     if (!title) { toast('请填写纪念日名称'); $('annivTitle').focus(); return; }
     if (!/^\d{2}:\d{2}$/.test(remindTime)) { toast('请选择推送时间'); $('annivTime').focus(); return; }
+    var yStr = $('annivYear').value.trim();
+    var year = parseInt(yStr, 10);
+    if (!/^(19|20)\d{2}$/.test(yStr) || year < 1900 || year > 2099) {
+      toast('请填写 1900–2099 的年份'); $('annivYear').focus(); return;
+    }
+    var month = parseInt($('annivMonth').value, 10);
+    var day = parseInt($('annivDay').value, 10);
+    if (!month || !day) { toast('请选择月份和日期'); return; }
+    if (!lunar) {
+      var probe = new Date(year, month - 1, day);
+      if (probe.getFullYear() !== year || probe.getMonth() !== month - 1 || probe.getDate() !== day) {
+        toast('公历日期不存在，请检查月/日'); return;
+      }
+    }
+    var date = year + '-' + pad(month) + '-' + pad(day);
     var body = {
-      title: title, kind: kind, note: note, calendar_type: calType,
+      title: title, kind: kind, note: note,
+      calendar_type: lunar ? 'lunar' : 'solar',
+      date: date,
+      is_leap: lunar && $('annivLeap').checked,
       remind_time: remindTime, remind_enabled: remindEnabled
     };
-    if (calType === 'lunar') {
-      var ly = $('annivLunarYear').value.trim();
-      if (!/^(19|20)\d{2}$/.test(ly) || parseInt(ly, 10) < 1900 || parseInt(ly, 10) > 2099) {
-        toast('请填写 1900–2099 的起始年份'); $('annivLunarYear').focus(); return;
-      }
-      body.lunar_year = parseInt(ly, 10);
-      body.lunar_month = parseInt($('annivLunarMonth').value, 10);
-      body.lunar_day = parseInt($('annivLunarDay').value, 10);
-      body.is_leap = $('annivLunarLeap').value === '1';
-    } else {
-      var date = $('annivDate').value;
-      if (!date) { toast('请选择日期'); $('annivDate').focus(); return; }
-      body.date = date;
-    }
     $('annivAdd').disabled = true;
     api('/h5/api/anniversaries', {
       method: 'POST',
@@ -1689,17 +1685,16 @@
     }).then(function () {
       $('annivAdd').disabled = false;
       $('annivTitle').value = '';
-      $('annivDate').value = '';
-      $('annivLunarYear').value = '';
-      $('annivLunarMonth').value = '1';
-      $('annivLunarDay').value = '1';
-      $('annivLunarLeap').value = '0';
+      $('annivYear').value = '';
+      $('annivLunar').checked = false;
+      $('annivLeap').checked = false;
       $('annivNote').value = '';
       $('annivKind').value = 'anniversary';
-      $('annivCalType').value = 'solar';
       $('annivTime').value = '09:00';
       $('annivRemind').checked = true;
-      toggleAnnivCalType();
+      fillAnnivDateOptions();
+      $('annivMonth').value = '1';
+      $('annivDay').value = '1';
       toast('✅ 已添加纪念日');
       loadAnniversaries();
       if (state.user.is_admin) loadLogs();
@@ -1972,7 +1967,8 @@
   $('calAll').addEventListener('change', function () { state.calAll = this.checked; loadCalendar(); });
 
   $('annivAdd').addEventListener('click', addAnniversary);
-  $('annivCalType').addEventListener('change', toggleAnnivCalType);
+  $('annivLunar').addEventListener('change', fillAnnivDateOptions);
+  fillAnnivDateOptions();
 
   document.querySelectorAll('#historySeg > div').forEach(function (el) {
     el.addEventListener('click', function () { switchHistoryTab(el.dataset.htab); });
