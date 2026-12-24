@@ -112,11 +112,11 @@ class WeComApp:
         assert last is not None
         raise last
 
-    async def send_markdown(self, touser: str, content: str) -> list[int]:
+    async def send_markdown(self, touser: str, content: str) -> list[str]:
         """给成员发送 markdown 应用消息；touser 可为 @all 或 userid。"""
         if not self.ready:
             raise WeComApiError(-1, "未配置自建应用凭据（WECOM_CORP_ID / AGENT_ID / AGENT_SECRET）", "message/send")
-        msgids: list[int] = []
+        msgids: list[str] = []
         chunks = chunk_text(content)
         for idx, chunk in enumerate(chunks, start=1):
             text = chunk if len(chunks) == 1 else f"（{idx}/{len(chunks)}）\n{chunk}"
@@ -130,7 +130,8 @@ class WeComApp:
                     "enable_duplicate_check": 0,
                 },
             )
-            msgids.append(int(data.get("msgid", 0)))
+            # 企业微信返回的 msgid 是字符串（形如 cpB2Nx...），不能按 int 解析
+            msgids.append(str(data.get("msgid", "")))
         return msgids
 
     async def list_users(self, force_refresh: bool = False) -> list[dict[str, Any]]:
