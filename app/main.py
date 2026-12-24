@@ -79,7 +79,7 @@ def build_http_app(cfg: Config, store: Store, app_client: WeComApp, ws: WSClient
         if not content:
             return web.json_response({"ok": False, "error": "缺少 content"}, status=400)
         try:
-            msgids = await app_client.send_markdown("@all", f"📢 **全员通报**\n{content}")
+            msgids = await app_client.send_text("@all", f"📢 全员通报\n{content}")
         except Exception as exc:  # noqa: BLE001
             log.exception("HTTP 全员通报失败")
             return web.json_response({"ok": False, "error": str(exc)}, status=502)
@@ -98,7 +98,7 @@ def build_http_app(cfg: Config, store: Store, app_client: WeComApp, ws: WSClient
         if not userid or not content:
             return web.json_response({"ok": False, "error": "需要 userid 和 content"}, status=400)
         try:
-            msgids = await app_client.send_markdown(userid, content)
+            msgids = await app_client.send_text(userid, content)
         except Exception as exc:  # noqa: BLE001
             log.exception("HTTP 单发失败")
             return web.json_response({"ok": False, "error": str(exc)}, status=502)

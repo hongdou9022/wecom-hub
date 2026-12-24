@@ -251,7 +251,7 @@ class Hub:
             await self._reply(frame, "请写上通报内容，例如：通知 明天上午停水，请提前储水")
             return
         try:
-            await self.app.send_markdown("@all", f"📢 **全员通报**\n{content}")
+            await self.app.send_text("@all", f"📢 全员通报\n{content}")
         except Exception as exc:  # noqa: BLE001
             log.exception("全员通报发送失败")
             await self._reply(frame, f"❌ 全员通报发送失败：{exc}")
@@ -294,11 +294,11 @@ class Hub:
             rid = int(row["id"])
             due_dt = datetime.fromtimestamp(int(row["due_at"]), self.tz)
             content = (
-                f"⏰ **定时提醒**\n{row['content']}\n\n"
-                f"> 由小云助手发送 · 原定 {due_dt.strftime('%m-%d %H:%M')}"
+                f"⏰ 定时提醒\n{row['content']}\n\n"
+                f"—— 小云助手 · 原定 {due_dt.strftime('%m-%d %H:%M')}"
             )
             try:
-                await self.app.send_markdown(row["target_userid"], content)
+                await self.app.send_text(row["target_userid"], content)
             except Exception as exc:  # noqa: BLE001
                 retries = int(row["retries"]) + 1
                 self.store.mark_retry(rid, retries, now_ts + 60 * retries)

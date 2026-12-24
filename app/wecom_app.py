@@ -112,8 +112,7 @@ class WeComApp:
         assert last is not None
         raise last
 
-    async def send_markdown(self, touser: str, content: str) -> list[str]:
-        """给成员发送 markdown 应用消息；touser 可为 @all 或 userid。"""
+    async def _send_app_msg(self, touser: str, msgtype: str, field: str, content: str) -> list[str]:
         if not self.ready:
             raise WeComApiError(-1, "未配置自建应用凭据（WECOM_CORP_ID / AGENT_ID / AGENT_SECRET）", "message/send")
         msgids: list[str] = []
@@ -124,15 +123,23 @@ class WeComApp:
                 "message/send",
                 {
                     "touser": touser,
-                    "msgtype": "markdown",
+                    "msgtype": msgtype,
                     "agentid": self._cfg.agent_id,
-                    "markdown": {"content": text},
+                    field: {"content": text},
                     "enable_duplicate_check": 0,
                 },
             )
             # 企业微信返回的 msgid 是字符串（形如 cpB2Nx...），不能按 int 解析
             msgids.append(str(data.get("msgid", "")))
         return msgids
+
+    async def send_text(self, touser: str, content: str) -> list[str]:
+        """发送 text 类型应用消息；微信插件（个人微信）也能正常显示。"""
+        return await self._send_app_msg(touser, "text", "text", content)
+
+    async def send_markdown(self, touser: str, content: str) -> list[str]:
+        """发送 markdown 类型应用消息；仅在企业微信客户端内完整显示，微信插件会提示不支持。"""
+        return await self._send_app_msg(touser, "markdown", "markdown", content)
 
     async def list_users(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         """读取应用可见范围内的成员（userid、name）。带 10 分钟缓存。"""
