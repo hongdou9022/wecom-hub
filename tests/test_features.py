@@ -14,9 +14,48 @@ import pytest
 from app.config import Config
 from app.service import Hub
 from app.store import Store
-from app.weather import WeatherError, lookup_city, next_daily_at
+from app.weather import (
+    AIR_URL,
+    FORECAST_URL,
+    INDICES_URL,
+    NOW_URL,
+    WARNING_URL,
+    WeatherError,
+    fetch_weather_bundle,
+    lookup_city,
+    next_daily_at,
+)
 
 TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _weather_bundle(city_name="北京", temp="5", *, warnings=None):
+    return {
+        "now": {
+            "text": "晴", "temp": temp, "feelsLike": "3", "windDir": "微风", "windScale": "1",
+            "humidity": "40", "vis": "20", "precip": "0.0", "pressure": "1020",
+        },
+        "daily": [
+            {
+                "fxDate": "2026-12-25", "textDay": "晴", "textNight": "晴",
+                "tempMin": "1", "tempMax": "10", "windDirDay": "微风", "windScaleDay": "1-3",
+                "sunrise": "07:30", "sunset": "16:54", "uvIndex": "2",
+            },
+            {
+                "fxDate": "2026-12-26", "textDay": "多云", "textNight": "阴",
+                "tempMin": "0", "tempMax": "8", "windDirDay": "北风", "windScaleDay": "3-4",
+                "sunrise": "07:31", "sunset": "16:54", "uvIndex": "3",
+            },
+        ],
+        "air": {"aqi": "88", "category": "良", "primary": "PM2.5"},
+        "indices": [
+            {"name": "穿衣指数", "category": "冷", "text": "天气较冷，建议穿厚外套等保暖衣物。"},
+            {"name": "感冒指数", "category": "较易发", "text": "天气变化大，请注意保暖。"},
+            {"name": "洗车指数", "category": "适宜", "text": "天气较好，适合洗车。"},
+            {"name": "空气污染扩散条件指数", "category": "良", "text": "气象条件良好，可在室外活动。"},
+        ],
+        "warnings": list(warnings or []),
+    }
 
 
 class FakeApp:
@@ -165,11 +204,11 @@ def test_bot_commands(tmp_path, monkeypatch):
     async def fake_lookup(session, key, keyword):
         return "101020100", "上海"
 
-    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
-        return f"☀️ 天气早报 · {city_name}\n现在 晴 5℃\n—— 小云助手"
+    async def fake_fetch(session, key, city_id, city_name):
+        return _weather_bundle(city_name)
 
     monkeypatch.setattr("app.service.lookup_city", fake_lookup)
-    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+    monkeypatch.setattr("app.service.fetch_weather_bundle", fake_fetch)
 
     async def run():
         cfg, store, hub, fake_app, fake_ws = _make_hub(tmp_path, qweather_api_key="k", h5_base_url="https://x.test")
@@ -177,7 +216,7 @@ def test_bot_commands(tmp_path, monkeypatch):
 
         # 查天气
         await hub.on_text(_frame("a", "天气"))
-        assert "天气早报" in fake_ws.replies[-1] and "现在 晴 5℃" in fake_ws.replies[-1]
+        assert "天气速报" in fake_ws.replies[-1] and "现在 晴 5℃" in fake_ws.replies[-1]
 
         # 立即单发
         await hub.on_text(_frame("a", "发 乙 今晚不回家吃饭"))
@@ -285,20 +324,12 @@ def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
 
     calls = []
 
-    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
-        calls.append((city_id, city_name, with_heading, with_footer))
-        lines = []
-        if with_heading:
-            lines.append(f"☀️ 天气早报 · {city_name}")
-        lines.append(f"现在 晴 {city_id}℃（体感 5℃）")
-        lines.append("今天 晴 1~10℃ · 微风1级")
-        lines.append("湿度 40% · 日出 07:30 / 日落 16:54")
-        if with_footer:
-            lines.append("—— 小云助手")
-        return "\n".join(lines)
+    async def fake_fetch(session, key, city_id, city_name):
+        calls.append((city_id, city_name))
+        return _weather_bundle(city_name, temp=city_id)
 
     monkeypatch.setattr("app.service.lookup_city", fake_lookup)
-    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+    monkeypatch.setattr("app.service.fetch_weather_bundle", fake_fetch)
 
     async def run():
         cfg, store, hub, fake_app, _ = _make_hub(
@@ -318,9 +349,11 @@ def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
         text = await hub.send_weather_now("a")
         assert "📍 北京·朝阳" in text and "📍 上海（上海市）" in text
         assert "🕘 " in text and "小云助手" in text and "天气速报" in text
+        assert "💨 空气质量 良 · AQI 88（首要 PM2.5）" in text  # 多城市精简块也含空气质量和生活指数
+        assert "👕 穿衣：冷" in text
         assert fake_app.sent[-1][0] == "@all"
-        # 多城市时每块不带独立标题和页脚
-        assert all(not heading and not footer for _, _, heading, footer in calls[-2:])
+        # 每个城市只拉取一次完整天气包
+        assert calls[-2:] == [("101010300", "北京·朝阳"), ("101020100", "上海（上海市）")]
         assert "手动发送" in store.list_logs(1)[0]["detail"]
 
         # 定时触发：下一次时间重算到未来
@@ -335,7 +368,7 @@ def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
         async def boom(*args, **kwargs):
             raise WeatherError("接口超时")
 
-        monkeypatch.setattr("app.service.fetch_weather_text", boom)
+        monkeypatch.setattr("app.service.fetch_weather_bundle", boom)
         sent_count = len(fake_app.sent)
         store.set_setting("weather_next_at", "1")
         await hub.process_weather()
@@ -367,19 +400,11 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
     async def fake_lookup(session, key, keyword):
         return lookup_map.get(keyword, ("101020100", keyword))
 
-    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
-        lines = []
-        if with_heading:
-            lines.append(f"☀️ 天气早报 · {city_name}")
-        lines.append(f"现在 晴 {city_id}℃（体感 5℃）")
-        lines.append("今天 晴 1~10℃ · 微风1级")
-        lines.append("湿度 40% · 日出 07:30 / 日落 16:54")
-        if with_footer:
-            lines.append("—— 小云助手")
-        return "\n".join(lines)
+    async def fake_fetch(session, key, city_id, city_name):
+        return _weather_bundle(city_name, temp=city_id)
 
     monkeypatch.setattr("app.service.lookup_city", fake_lookup)
-    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+    monkeypatch.setattr("app.service.fetch_weather_bundle", fake_fetch)
 
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
@@ -688,10 +713,23 @@ def test_anniversary_lunar_math_and_leap_fallback():
 
 
 def test_message_card_layout_and_short_confirm_link(tmp_path, monkeypatch):
-    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
-        return "现在 晴 5℃（体感 3℃）\n今天 晴 -2~8℃ · 西北风1级\n湿度 35% · 日出 07:33 / 日落 16:54"
+    warnings = [
+        {
+            "typeName": "大风", "level": "蓝色", "status": "active",
+            "title": "北京市气象台2026年12月24日16时10分发布大风蓝色预警信号",
+            "startTime": "2026-12-24T16:10+08:00", "endTime": "2026-12-25T16:10+08:00",
+        },
+        {
+            "typeName": "寒潮", "level": "蓝色", "status": "active",
+            "title": "北京市气象台2026年12月24日16时10分发布寒潮蓝色预警信号",
+            "startTime": "2026-12-24T16:10+08:00", "endTime": "2026-12-25T16:10+08:00",
+        },
+    ]
 
-    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+    async def fake_fetch(session, key, city_id, city_name):
+        return _weather_bundle(city_name, warnings=warnings)
+
+    monkeypatch.setattr("app.service.fetch_weather_bundle", fake_fetch)
 
     async def run():
         cfg, store, hub, fake_app, fake_ws = _make_hub(
@@ -728,8 +766,78 @@ def test_message_card_layout_and_short_confirm_link(tmp_path, monkeypatch):
         text = await hub._build_weather_digest("☀️ 天气早报")
         assert text.startswith("☀️ 天气早报 · 北京\n━━━━━━━━━━━━━━\n")
         assert "📍" not in text
+        # 标准版：预警、完整实况、空气质量、今明预报、4 项生活指数
+        assert "⚠️ 气象预警" in text and "· 大风蓝色预警（至 12-25 16:10）" in text
+        assert "🌡 现在 晴 5℃（体感 3℃）" in text
+        assert "🌬 微风 1 级 · 湿度 40% · 能见度 20km" in text
+        assert "💨 空气质量 良 · AQI 88（首要 PM2.5）" in text
+        assert "📅 今天 晴 1~10℃ · 微风 1-3 级" in text
+        assert "🌅 日出 07:30 / 日落 16:54 · 紫外线 最弱" in text
+        assert "👕 穿衣：冷，建议穿厚外套等保暖衣物" in text
+        assert "🤧 感冒：较易发，请注意保暖" in text
+        assert "🚗 洗车：适宜" in text and "🪟 空气扩散：良" in text
+        assert "📅 明天 多云转阴 0~8℃ · 北风 3-4 级" in text
         assert text.endswith("小云助手") and "━━━━━━━━━━━━━━" in text
         await hub.close()
+
+    asyncio.run(run())
+
+
+def test_weather_bundle_optional_failures_and_mandatory_errors():
+    class FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self, content_type=None):
+            return self.data
+
+    class FakeSession:
+        def __init__(self, responses):
+            self.responses = responses
+            self.calls = []
+
+        def get(self, url, params=None, timeout=None):
+            self.calls.append((url, dict(params or {})))
+            result = self.responses[url]
+            if isinstance(result, Exception):
+                raise result
+            return FakeResp(result)
+
+    async def run():
+        session = FakeSession({
+            NOW_URL: {"code": "200", "now": {"text": "霾", "temp": "-1", "feelsLike": "-4"}},
+            FORECAST_URL: {"code": "200", "daily": [{"fxDate": "2026-12-24", "textDay": "阴", "tempMin": "-4", "tempMax": "1"}]},
+            AIR_URL: {"code": "200", "now": {"aqi": "104", "category": "轻度污染", "primary": "PM2.5"}},
+            INDICES_URL: OSError("indices timeout"),
+            WARNING_URL: {"code": "200", "warning": [
+                {"typeName": "大风", "level": "蓝色", "status": "active", "endTime": "2026-12-25T16:10+08:00"},
+                {"typeName": "暴雨", "level": "蓝色", "status": "expired", "endTime": "2026-12-24T08:00+08:00"},
+            ]},
+        })
+        bundle = await fetch_weather_bundle(session, "k", "101010100", "北京")
+        assert bundle["now"]["temp"] == "-1"
+        assert bundle["air"]["aqi"] == "104"
+        assert bundle["indices"] == []  # 生活指数失败自动省略
+        assert [w["typeName"] for w in bundle["warnings"]] == ["大风"]  # 只保留 active 预警
+        idx_params = [p for url, p in session.calls if url == INDICES_URL][0]
+        assert idx_params["type"] == "0" and idx_params["location"] == "101010100"
+
+        # 必需接口返回错误码时整体抛 WeatherError
+        session2 = FakeSession({
+            NOW_URL: {"code": "200", "now": {"text": "晴", "temp": "5"}},
+            FORECAST_URL: {"code": "402", "message": "quota exceeded"},
+            AIR_URL: {"code": "200", "now": {}},
+            INDICES_URL: {"code": "200", "daily": []},
+            WARNING_URL: {"code": "200", "warning": []},
+        })
+        with pytest.raises(WeatherError):
+            await fetch_weather_bundle(session2, "k", "101010100", "北京")
 
     asyncio.run(run())
 

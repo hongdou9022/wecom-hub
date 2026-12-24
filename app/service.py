@@ -24,7 +24,7 @@ from .pins import gen_pin, hash_pin
 from .store import Store
 from .weather import (
     WeatherError,
-    fetch_weather_text,
+    fetch_weather_bundle,
     lookup_city,
     next_daily_at,
 )
@@ -386,24 +386,260 @@ class Hub:
         self.touch_heartbeat()
         return self.get_weather_settings()
 
+    @staticmethod
+    def _s(value: Any, default: str = "") -> str:
+        if value is None:
+            return default
+        s = str(value).strip()
+        return s if s else default
+
+    @staticmethod
+    def _clock(value: Any) -> str:
+        s = str(value or "").strip()
+        if len(s) >= 16 and "T" in s:
+            return s[11:16]
+        return s
+
+    @staticmethod
+    def _warning_time(value: Any) -> str:
+        s = str(value or "").strip()
+        if len(s) >= 16 and "T" in s:
+            return f"{s[5:10]} {s[11:16]}"
+        return ""
+
+    @staticmethod
+    def _uv_text(value: Any) -> str:
+        try:
+            n = int(float(str(value)))
+        except (TypeError, ValueError):
+            return ""
+        if n <= 2:
+            return "最弱"
+        if n <= 4:
+            return "弱"
+        if n <= 6:
+            return "中等"
+        if n <= 8:
+            return "强"
+        if n <= 10:
+            return "很强"
+        return "极强"
+
+    @staticmethod
+    def _wind_str(dirc: Any, scale: Any) -> str:
+        d = str(dirc or "").strip()
+        s = str(scale or "").strip()
+        if d and s:
+            return f"{d} {s} 级"
+        return d or (f"{s} 级" if s else "")
+
+    @staticmethod
+    def _short_tip(text: str, max_len: int = 14) -> str:
+        first = re.split(r"[。；;]", str(text or "").strip())[0]
+        clauses = [c.strip() for c in re.split(r"[，,、]", first) if c.strip()]
+        tip = ""
+        for clause in clauses:
+            if any(k in clause for k in ("建议", "注意", "请", "不宜", "可", "适", "需要", "避免")):
+                tip = clause
+                break
+        if not tip and clauses:
+            tip = clauses[0]
+        if len(tip) > max_len:
+            tip = tip[: max_len - 1] + "…"
+        return tip
+
+    def _index_line(
+        self, indices: list[dict[str, Any]], keys: tuple[str, ...], icon: str, label: str,
+        with_tip: bool = True,
+    ) -> str:
+        item = None
+        for key in keys:
+            for it in indices or []:
+                if key in str(it.get("name", "")):
+                    item = it
+                    break
+            if item:
+                break
+        if not item:
+            return ""
+        cat = self._s(item.get("category"))
+        if not cat:
+            return ""
+        tip = self._short_tip(item.get("text", "")) if with_tip else ""
+        if tip and cat not in tip and tip not in cat:
+            return f"{icon} {label}：{cat}，{tip}"
+        return f"{icon} {label}：{cat}"
+
+    def _air_line(self, air: dict[str, Any]) -> str:
+        aqi = self._s(air.get("aqi"))
+        if not aqi:
+            return ""
+        cat = self._s(air.get("category"))
+        primary = self._s(air.get("primary"))
+        line = "💨 空气质量"
+        if cat:
+            line += f" {cat} ·"
+        line += f" AQI {aqi}"
+        if primary and primary not in ("无", "-", "NA", "N/A"):
+            line += f"（首要 {primary}）"
+        return line
+
+    def _weather_city_text(self, bundle: dict[str, Any], *, compact: bool = False) -> str:
+        now = bundle.get("now") or {}
+        days = bundle.get("daily") or []
+        today = days[0] if days else {}
+        tomorrow = days[1] if len(days) > 1 else None
+        air = bundle.get("air") or {}
+        indices = bundle.get("indices") or []
+        warnings = bundle.get("warnings") or []
+
+        def day_text(day: dict[str, Any]) -> str:
+            d = self._s(day.get("textDay"))
+            n = self._s(day.get("textNight"))
+            if d and n and n != d:
+                return f"{d}转{n}"
+            return d or n
+
+        def day_line(prefix: str, day: dict[str, Any]) -> str:
+            parts = [f"📅 {prefix}"]
+            desc = day_text(day)
+            if desc:
+                parts.append(desc)
+            tmin = self._s(day.get("tempMin"))
+            tmax = self._s(day.get("tempMax"))
+            if tmin or tmax:
+                parts.append(f"{tmin or '?'}~{tmax or '?'}℃")
+            line = " ".join(parts)
+            wind_day = self._wind_str(day.get("windDirDay"), day.get("windScaleDay"))
+            if wind_day:
+                line += f" · {wind_day}"
+            return line
+
+        labels: list[tuple[str, str]] = []
+        for w in warnings:
+            typ = self._s(w.get("typeName"))
+            level = self._s(w.get("level"))
+            if typ:
+                base = typ.replace("预警", "") if "预警" in typ else typ
+                label = f"{base}{level}预警" if level else f"{base}预警"
+            else:
+                label = self._s(w.get("title"), "气象预警")
+                if len(label) > 26:
+                    label = label[:25] + "…"
+            labels.append((label, self._warning_time(w.get("endTime"))))
+
+        now_parts: list[str] = ["🌡 现在"]
+        desc_now = self._s(now.get("text"))
+        temp = self._s(now.get("temp"))
+        feels = self._s(now.get("feelsLike"))
+        if desc_now:
+            now_parts.append(desc_now)
+        if temp:
+            now_parts.append(f"{temp}℃")
+        now_line = " ".join(now_parts)
+        if feels:
+            now_line += f"（体感 {feels}℃）"
+
+        extra_now: list[str] = []
+        wind_now = self._wind_str(now.get("windDir"), now.get("windScale"))
+        if wind_now:
+            extra_now.append(wind_now)
+        humidity = self._s(now.get("humidity"))
+        if humidity:
+            extra_now.append(f"湿度 {humidity}%")
+        vis = self._s(now.get("vis"))
+        if vis:
+            extra_now.append(f"能见度 {vis}km")
+
+        air_line = self._air_line(air)
+
+        idx_lines: list[str] = []
+        if not compact:
+            for keys, icon, label in (
+                (("穿衣",), "👕", "穿衣"),
+                (("感冒",), "🤧", "感冒"),
+                (("洗车",), "🚗", "洗车"),
+                (("空气污染扩散", "空气扩散"), "🪟", "空气扩散"),
+            ):
+                line = self._index_line(indices, keys, icon, label, with_tip=True)
+                if line:
+                    idx_lines.append(line)
+        else:
+            for keys, icon, label in (
+                (("穿衣",), "👕", "穿衣"),
+                (("感冒",), "🤧", "感冒"),
+                (("洗车",), "🚗", "洗车"),
+                (("空气污染扩散", "空气扩散"), "🪟", "空气扩散"),
+            ):
+                line = self._index_line(indices, keys, icon, label, with_tip=False)
+                if line:
+                    idx_lines.append(line)
+
+        if compact:
+            lines: list[str] = []
+            if labels:
+                more = f" 等 {len(labels)} 条" if len(labels) > 4 else ""
+                lines.append("⚠️ " + "、".join(lb for lb, _ in labels[:4]) + more)
+            lines.append(now_line + (" · " + " · ".join(extra_now) if extra_now else ""))
+            if air_line:
+                lines.append(air_line)
+            if today:
+                lines.append(day_line("今天", today))
+            if tomorrow:
+                lines.append(day_line("明天", tomorrow))
+            if idx_lines:
+                lines.append(" · ".join(idx_lines))
+            return "\n".join(lines)
+
+        sections: list[str] = []
+        if labels:
+            warn_lines = ["⚠️ 气象预警"]
+            for label, end in labels[:4]:
+                warn_lines.append(f"· {label}" + (f"（至 {end}）" if end else ""))
+            if len(labels) > 4:
+                warn_lines.append(f"· 另有 {len(labels) - 4} 条预警")
+            sections.append("\n".join(warn_lines))
+
+        cur_lines = [now_line]
+        if extra_now:
+            cur_lines.append("🌬 " + " · ".join(extra_now))
+        if air_line:
+            cur_lines.append(air_line)
+        if today:
+            cur_lines.append(day_line("今天", today))
+            sun_parts: list[str] = []
+            sunrise = self._clock(today.get("sunrise"))
+            sunset = self._clock(today.get("sunset"))
+            if sunrise and sunset:
+                sun_parts.append(f"日出 {sunrise} / 日落 {sunset}")
+            uv = self._uv_text(today.get("uvIndex"))
+            if uv:
+                sun_parts.append(f"紫外线 {uv}")
+            if sun_parts:
+                cur_lines.append("🌅 " + " · ".join(sun_parts))
+        sections.append("\n".join(cur_lines))
+        if idx_lines:
+            sections.append("\n".join(idx_lines))
+        if tomorrow:
+            sections.append(day_line("明天", tomorrow))
+        return "\n\n".join(sections)
+
     async def _build_weather_digest(self, header: str = "☀️ 天气早报") -> str:
         cities = self._weather_cities()
         if not cities:
             raise WeatherError("还没有配置天气城市")
         single = len(cities) == 1
-        blocks: list[tuple[str, str]] = []
+        blocks: list[tuple[str, dict[str, Any]]] = []
         failed: list[str] = []
         for c in cities:
             try:
-                text = await fetch_weather_text(
+                bundle = await fetch_weather_bundle(
                     self._get_http(),
                     self.cfg.qweather_api_key,
                     c["id"],
                     c["name"],
-                    with_heading=False,
-                    with_footer=False,
                 )
-                blocks.append((c["name"], text))
+                blocks.append((c["name"], bundle))
             except Exception as exc:  # noqa: BLE001
                 failed.append(f"{c['name']}（{exc}）")
         if failed:
@@ -411,13 +647,12 @@ class Hub:
         stamp = self.now().strftime("%m-%d %H:%M")
         footer = f"🕘 {stamp} · 小云助手"
         if single:
-            return format_card(f"{header} · {blocks[0][0]}", blocks[0][1], footer)
-        body_lines: list[str] = []
-        for i, (name, text) in enumerate(blocks):
-            if i:
-                body_lines.append("")
-            body_lines.extend([f"📍 {name}", text.strip()])
-        return format_card(header, "\n".join(body_lines), footer)
+            name, bundle = blocks[0]
+            return format_card(f"{header} · {name}", self._weather_city_text(bundle), footer)
+        body_parts: list[str] = []
+        for name, bundle in blocks:
+            body_parts.append(f"📍 {name}\n" + self._weather_city_text(bundle, compact=True))
+        return format_card(header, "\n\n".join(body_parts), footer)
 
     async def send_weather_now(self, actor: str = "system") -> str:
         """立即向全员发送一次当前天气（手动触发）。"""

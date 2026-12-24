@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Any
@@ -13,6 +14,9 @@ log = logging.getLogger("wecom_hub.weather")
 GEO_URL = "https://geoapi.qweather.com/v2/city/lookup"
 NOW_URL = "https://devapi.qweather.com/v7/weather/now"
 FORECAST_URL = "https://devapi.qweather.com/v7/weather/3d"
+AIR_URL = "https://devapi.qweather.com/v7/air/now"
+INDICES_URL = "https://devapi.qweather.com/v7/indices/1d"
+WARNING_URL = "https://devapi.qweather.com/v7/warning/now"
 
 
 class WeatherError(RuntimeError):
@@ -68,59 +72,64 @@ async def lookup_city(session: aiohttp.ClientSession, api_key: str, keyword: str
     return city_id, display
 
 
-async def fetch_weather_text(
+async def fetch_weather_bundle(
     session: aiohttp.ClientSession,
     api_key: str,
     city_id: str,
     city_name: str,
-    *,
-    with_heading: bool = True,
-    with_footer: bool = True,
-) -> str:
-    """拉取实时 + 今日预报，拼成天气文本。"""
+) -> dict[str, Any]:
+    """拉取一个城市的天气完整数据：实况 + 3 日预报（必需），空气质量/生活指数/气象预警（可选，失败自动省略）。"""
     if not api_key:
         raise WeatherError("未配置 QWEATHER_API_KEY")
-    params = {"location": city_id, "key": api_key, "lang": "zh"}
-    try:
-        async with session.get(NOW_URL, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            now_data = await resp.json(content_type=None)
-        async with session.get(FORECAST_URL, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            daily_data = await resp.json(content_type=None)
-    except Exception as exc:  # noqa: BLE001
-        raise WeatherError(f"天气接口请求失败：{exc}") from exc
-    _check_code(now_data, "实时天气")
-    _check_code(daily_data, "天气预报")
-    now = now_data.get("now") or {}
-    days = daily_data.get("daily") or []
+    base_params = {"location": city_id, "key": api_key, "lang": "zh"}
+
+    async def _get(url: str, what: str, extra: dict[str, str] | None = None) -> dict[str, Any]:
+        params = dict(base_params)
+        if extra:
+            params.update(extra)
+        try:
+            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                data = await resp.json(content_type=None)
+        except Exception as exc:  # noqa: BLE001
+            raise WeatherError(f"{what}接口请求失败：{exc}") from exc
+        _check_code(data, what)
+        return data
+
+    async def _optional(coro: Any, what: str) -> dict[str, Any] | None:
+        try:
+            return await coro
+        except Exception as exc:  # noqa: BLE001
+            log.warning("获取%s失败（%s），已跳过：%s", what, city_name, exc)
+            return None
+
+    now_res, daily_res, air_res, idx_res, warn_res = await asyncio.gather(
+        _get(NOW_URL, "实时天气"),
+        _get(FORECAST_URL, "天气预报"),
+        _optional(_get(AIR_URL, "空气质量"), "空气质量"),
+        _optional(_get(INDICES_URL, "生活指数", {"type": "0"}), "生活指数"),
+        _optional(_get(WARNING_URL, "气象预警"), "气象预警"),
+        return_exceptions=True,
+    )
+    if isinstance(now_res, Exception):
+        raise WeatherError(f"实时天气获取失败：{now_res}") from now_res
+    if isinstance(daily_res, Exception):
+        raise WeatherError(f"天气预报获取失败：{daily_res}") from daily_res
+    now = (now_res or {}).get("now") or {}
+    days = (daily_res or {}).get("daily") or []
     if not now or not days:
         raise WeatherError("天气接口返回数据为空")
-    today = days[0]
-
-    def _s(v: Any, default: str = "?") -> str:
-        s = str(v).strip() if v is not None else ""
-        return s if s else default
-
-    lines: list[str] = []
-    if with_heading:
-        lines.append(f"☀️ 天气早报 · {city_name}")
-    lines.append(
-        f"现在 {_s(now.get('text'))} {_s(now.get('temp'))}℃（体感 {_s(now.get('feelsLike'))}℃）"
-    )
-    lines.append(
-        f"今天 {_s(today.get('textDay'))} {_s(today.get('tempMin'))}~{_s(today.get('tempMax'))}℃ · "
-        f"{_s(today.get('windDirDay'))}{_s(today.get('windScaleDay'))}级"
-    )
-    extra = f"湿度 {_s(now.get('humidity'))}%"
-    sunrise = _s(today.get("sunrise"), "")
-    sunset = _s(today.get("sunset"), "")
-    if sunrise and sunset:
-        # 旧版接口返回 "07:33"，部分返回带日期前缀 "2026-12-24T07:33+08:00"
-        if len(sunrise) >= 16 and "T" in sunrise:
-            sunrise = sunrise[11:16]
-        if len(sunset) >= 16 and "T" in sunset:
-            sunset = sunset[11:16]
-        extra += f" · 日出 {sunrise} / 日落 {sunset}"
-    lines.append(extra)
-    if with_footer:
-        lines.append("—— 小云助手")
-    return "\n".join(lines)
+    air = None if isinstance(air_res, Exception) else air_res
+    idx = None if isinstance(idx_res, Exception) else idx_res
+    warn = None if isinstance(warn_res, Exception) else warn_res
+    warnings = []
+    for item in (warn or {}).get("warning") or []:
+        status = str(item.get("status") or "").strip().lower()
+        if status in ("", "active"):
+            warnings.append(item)
+    return {
+        "now": now,
+        "daily": days,
+        "air": (air or {}).get("now") or {},
+        "indices": (idx or {}).get("daily") or [],
+        "warnings": warnings,
+    }
