@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -14,10 +14,12 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import aiohttp
 from aibot import WSClient, generate_req_id
 
 from .config import Config
 from .parser import ParseError, ReminderCommand, parse_reminder, strip_leading_mentions
+from .pins import gen_pin, hash_pin
 from .store import Store
 from .wecom_app import WeComApp
 
@@ -28,8 +30,11 @@ HELP_TEXT = """🤖 **小云助手** 使用说明
 **定时提醒**（发给机器人或在群里 @机器人）
 • `提醒 张三 明天 9:00 交房租`
 • `提醒 张三 10分钟后 喝水`
-• `提醒 张三 12月25日 09:00 开会`
 • `提醒 张三 每天 8:00 吃药`
+• `提醒 张三 每周 9:00 开周会`
+• `提醒 张三 每月 9:00 交房租`
+• `提醒 张三 工作日 8:30 打卡`
+• `提醒 全员 明天 9:00 大扫除`
 • `提醒 明天 9:00 交房租`（不写人 = 提醒自己）
 • `提醒列表` / `取消提醒 3`
 
@@ -38,10 +43,37 @@ HELP_TEXT = """🤖 **小云助手** 使用说明
 • `公告 周六家庭聚餐改到晚上 6 点`
 
 **其他**
+• 直接发问题，可以自由对话（需配置 LLM）
 • `我是谁` 查看自己的 userid
 • `帮助` 显示本说明"""
 
+REPEAT_LABELS = {
+    "daily": "每天",
+    "weekly": "每周",
+    "monthly": "每月",
+    "workdays": "工作日",
+}
+REPEAT_VALUES = set(REPEAT_LABELS)
 HEARTBEAT_FILE = "/tmp/heartbeat"
+
+
+def next_due(due_dt: datetime, repeat: str) -> datetime:
+    """按重复规则计算下一次触发时间。"""
+    if repeat == "daily":
+        return due_dt + timedelta(days=1)
+    if repeat == "weekly":
+        return due_dt + timedelta(days=7)
+    if repeat == "monthly":
+        year = due_dt.year + (1 if due_dt.month == 12 else 0)
+        month = 1 if due_dt.month == 12 else due_dt.month + 1
+        day = min(due_dt.day, calendar.monthrange(year, month)[1])
+        return due_dt.replace(year=year, month=month, day=day)
+    if repeat == "workdays":
+        nxt = due_dt + timedelta(days=1)
+        while nxt.weekday() >= 5:
+            nxt += timedelta(days=1)
+        return nxt
+    return due_dt + timedelta(days=1)
 
 
 @dataclass
@@ -58,6 +90,7 @@ class Hub:
         self.ws = ws
         self.tz = ZoneInfo(cfg.tz)
         self._faq = _Faq()
+        self._llm_session: aiohttp.ClientSession | None = None
 
     # ---------- 基础工具 ----------
 
@@ -86,6 +119,13 @@ class Hub:
         if self.cfg.allow_all_broadcast:
             return True
         return self._is_admin(userid)
+
+    async def user_name(self, userid: str) -> str:
+        users = await self.app.list_users()
+        for u in users:
+            if u["userid"] == userid:
+                return u["name"]
+        return userid
 
     def _fmt_local(self, ts: int) -> str:
         return datetime.fromtimestamp(ts, self.tz).strftime("%Y-%m-%d %H:%M")
@@ -117,13 +157,31 @@ class Hub:
     async def on_authenticated(self) -> None:
         log.info("智能机器人长连接认证成功")
         self.touch_heartbeat()
-        # 预热 token 和通讯录，提前暴露配置问题
+        # 预热 token、通讯录，并同步 H5 账号
         if self.app.ready:
             try:
                 await self.app.get_token()
-                await self.app.list_users(force_refresh=True)
+                users = await self.app.list_users(force_refresh=True)
+                await self._sync_h5_accounts(users)
             except Exception as exc:  # noqa: BLE001
                 log.warning("自建应用凭据预热失败：%s", exc)
+
+    async def _sync_h5_accounts(self, users: list[dict[str, Any]]) -> None:
+        self.store.sync_h5_users(users, self.cfg.admin_userids)
+        admins = [u for u in self.store.list_h5_users() if u["is_admin"] and not u["has_pin"]]
+        if not admins:
+            return
+        if self.cfg.h5_admin_pin:
+            pin_hash, pin_salt = hash_pin(self.cfg.h5_admin_pin)
+            for u in admins:
+                self.store.set_h5_pin(u["userid"], pin_hash, pin_salt)
+                log.info("已为管理员 %s 设置 H5 初始登录码（来自 H5_ADMIN_PIN）", u["userid"])
+        else:
+            for u in admins:
+                pin = gen_pin()
+                pin_hash, pin_salt = hash_pin(pin)
+                self.store.set_h5_pin(u["userid"], pin_hash, pin_salt)
+                log.warning("管理员 %s 未配置 H5 登录码，已生成临时登录码：%s（请尽快登录修改或设置 H5_ADMIN_PIN）", u["userid"], pin)
 
     async def on_disconnected(self, reason: str = "") -> None:
         log.warning("长连接断开：%s", reason)
@@ -209,7 +267,43 @@ class Hub:
                 await self._reply(frame, reply)
                 return
 
+        # 可选的 LLM 自由对话
+        if self.cfg.llm_ready:
+            try:
+                answer = await self._ask_llm(cmd)
+                if answer:
+                    await self._reply(frame, answer)
+                    return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("LLM 对话失败：%s", exc)
+
         await self._reply(frame, "没看懂这条指令～发「帮助」查看用法，例如：\n`提醒 张三 明天 9:00 交房租`")
+
+    async def _ask_llm(self, prompt: str) -> str:
+        if self._llm_session is None or self._llm_session.closed:
+            self._llm_session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=45)
+            )
+        payload = {
+            "model": self.cfg.llm_model,
+            "messages": [
+                {"role": "system", "content": self.cfg.llm_system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.7,
+            "max_tokens": 700,
+            "stream": False,
+        }
+        headers = {"Authorization": f"Bearer {self.cfg.llm_api_key}"}
+        url = f"{self.cfg.llm_api_base}/chat/completions"
+        async with self._llm_session.post(url, json=payload, headers=headers) as resp:
+            data = await resp.json(content_type=None)
+        if resp.status >= 400:
+            raise RuntimeError(f"HTTP {resp.status}: {str(data)[:200]}")
+        choices = data.get("choices") or []
+        if not choices:
+            return ""
+        return str((choices[0].get("message") or {}).get("content", "")).strip()
 
     async def _create_reminder(
         self, frame: dict[str, Any], sender: str, chattype: str, chatid: str, body_text: str
@@ -234,7 +328,8 @@ class Hub:
             chattype=chattype,
             chatid=chatid,
         )
-        repeat_note = "（每天重复）" if parsed.repeat == "daily" else ""
+        repeat_label = REPEAT_LABELS.get(parsed.repeat or "", "")
+        repeat_note = f"（{repeat_label}重复）" if repeat_label else ""
         await self._reply(
             frame,
             f"✅ 已设置提醒 **#{rid}**{repeat_note}\n"
@@ -242,6 +337,13 @@ class Hub:
             f"• 对象：{parsed.target_name}\n"
             f"• 内容：{parsed.content}",
         )
+
+    async def broadcast(self, sender_uid: str, content: str) -> None:
+        """全员通报：机器人指令与 H5 共用。"""
+        if not self._can_broadcast(sender_uid):
+            raise PermissionError("你没有全员通报权限")
+        name = await self.user_name(sender_uid)
+        await self.app.send_text("@all", f"📢 全员通报（来自 {name}）\n{content}")
 
     async def _broadcast(self, frame: dict[str, Any], sender: str, content: str) -> None:
         if not self._can_broadcast(sender):
@@ -251,7 +353,7 @@ class Hub:
             await self._reply(frame, "请写上通报内容，例如：通知 明天上午停水，请提前储水")
             return
         try:
-            await self.app.send_text("@all", f"📢 全员通报\n{content}")
+            await self.broadcast(sender, content)
         except Exception as exc:  # noqa: BLE001
             log.exception("全员通报发送失败")
             await self._reply(frame, f"❌ 全员通报发送失败：{exc}")
@@ -266,7 +368,7 @@ class Hub:
             return "📭 目前没有待提醒的事项。"
         lines = ["📋 **待提醒事项**"]
         for r in rows:
-            repeat = "（每天）" if r["repeat"] == "daily" else ""
+            repeat = f"（{REPEAT_LABELS.get(r['repeat'] or '', '')}）" if r["repeat"] in REPEAT_LABELS else ""
             lines.append(
                 f"`#{r['id']}` {self._fmt_local(r['due_at'])} → {r['target_name']}：{r['content']}{repeat}"
             )
@@ -293,9 +395,10 @@ class Hub:
         for row in self.store.due_reminders(now_ts):
             rid = int(row["id"])
             due_dt = datetime.fromtimestamp(int(row["due_at"]), self.tz)
+            creator_name = await self.user_name(row["creator"])
             content = (
                 f"⏰ 定时提醒\n{row['content']}\n\n"
-                f"—— 小云助手 · 原定 {due_dt.strftime('%m-%d %H:%M')}"
+                f"—— 来自 {creator_name} · 原定 {due_dt.strftime('%m-%d %H:%M')}"
             )
             try:
                 await self.app.send_text(row["target_userid"], content)
@@ -308,15 +411,15 @@ class Hub:
             self.store.mark_sent(rid)
             log.info("提醒 #%s 已发送给 %s（%s）", rid, row["target_name"], row["target_userid"])
 
-            if row["repeat"] == "daily":
-                next_due = due_dt + timedelta(days=1)
+            if row["repeat"]:
+                nxt = next_due(due_dt, str(row["repeat"]))
                 self.store.add_reminder(
                     creator=row["creator"],
                     target_userid=row["target_userid"],
                     target_name=row["target_name"],
                     content=row["content"],
-                    due_at=int(next_due.timestamp()),
-                    repeat="daily",
+                    due_at=int(nxt.timestamp()),
+                    repeat=row["repeat"],
                     chattype=row["chattype"],
                     chatid=row["chatid"],
                 )

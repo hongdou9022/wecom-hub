@@ -1,4 +1,4 @@
-"""SQLite 存储：定时提醒。"""
+"""SQLite 存储：定时提醒与 H5 独立账号。"""
 
 from __future__ import annotations
 
@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS reminders (
     sent_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(status, due_at);
+
+CREATE TABLE IF NOT EXISTS h5_users (
+    userid      TEXT PRIMARY KEY,
+    name        TEXT NOT NULL DEFAULT '',
+    pin_hash    TEXT,
+    pin_salt    TEXT,
+    is_admin    INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -42,6 +51,8 @@ class Store:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    # ---------- 提醒 ----------
 
     def add_reminder(
         self,
@@ -83,13 +94,25 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_pending(self, creator: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+    def list_pending(self, creator: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         sql = "SELECT * FROM reminders WHERE status = 'pending'"
         params: list[Any] = []
         if creator is not None:
             sql += " AND creator = ?"
             params.append(creator)
         sql += " ORDER BY due_at ASC, id ASC LIMIT ?"
+        params.append(limit)
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_recent(self, creator: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM reminders WHERE status != 'pending'"
+        params: list[Any] = []
+        if creator is not None:
+            sql += " AND creator = ?"
+            params.append(creator)
+        sql += " ORDER BY id DESC LIMIT ?"
         params.append(limit)
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
@@ -148,3 +171,60 @@ class Store:
                     (retries, next_due_at, reminder_id),
                 )
             self._conn.commit()
+
+    # ---------- H5 账号 ----------
+
+    def sync_h5_users(self, users: list[dict[str, Any]], admin_ids: tuple[str, ...]) -> None:
+        """把企业微信通讯录同步进 h5_users：新增缺的成员、更新姓名和管理员标记，不动已有登录码。"""
+        now = int(time.time())
+        with self._lock:
+            for u in users:
+                uid = str(u.get("userid", "")).strip()
+                if not uid:
+                    continue
+                name = str(u.get("name", "") or uid)
+                is_admin = 1 if (uid in admin_ids) else 0
+                existing = self._conn.execute(
+                    "SELECT userid FROM h5_users WHERE userid = ?", (uid,)
+                ).fetchone()
+                if existing:
+                    if admin_ids:
+                        self._conn.execute(
+                            "UPDATE h5_users SET name = ?, is_admin = ?, updated_at = ? WHERE userid = ?",
+                            (name, is_admin, now, uid),
+                        )
+                    else:
+                        self._conn.execute(
+                            "UPDATE h5_users SET name = ?, updated_at = ? WHERE userid = ?",
+                            (name, now, uid),
+                        )
+                else:
+                    self._conn.execute(
+                        "INSERT INTO h5_users (userid, name, is_admin, updated_at) VALUES (?, ?, ?, ?)",
+                        (uid, name, is_admin, now),
+                    )
+            self._conn.commit()
+
+    def get_h5_user(self, userid: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM h5_users WHERE userid = ?", (userid,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_h5_users(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT userid, name, pin_hash IS NOT NULL AS has_pin, is_admin, updated_at "
+                "FROM h5_users ORDER BY is_admin DESC, name ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_h5_pin(self, userid: str, pin_hash: str, pin_salt: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE h5_users SET pin_hash = ?, pin_salt = ?, updated_at = ? WHERE userid = ?",
+                (pin_hash, pin_salt, int(time.time()), userid),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0

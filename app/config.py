@@ -37,8 +37,13 @@ class Config:
     http_host: str = "0.0.0.0"
     http_port: int = 8080
     api_key: str = ""
-    h5_access_code: str = ""
+    h5_admin_pin: str = ""
     h5_session_secret: str = ""
+    # 可选：OpenAI 兼容大模型接口，用于机器人的自由问答
+    llm_api_base: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_system_prompt: str = "你是家庭群里的助手“小云”，回答简洁、友好，用中文。"
     log_level: str = "INFO"
 
     @property
@@ -48,6 +53,10 @@ class Config:
     @property
     def bot_ready(self) -> bool:
         return bool(self.bot_id and self.bot_secret)
+
+    @property
+    def llm_ready(self) -> bool:
+        return bool(self.llm_api_base and self.llm_api_key and self.llm_model)
 
 
 def load_config(environ: dict[str, str] | None = None) -> Config:
@@ -67,7 +76,11 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
         http_host=env.get("HTTP_HOST", "0.0.0.0").strip() or "0.0.0.0",
         http_port=int(env.get("HTTP_PORT", "8080") or 8080),
         api_key=env.get("API_KEY", "").strip(),
-        h5_access_code=env.get("H5_ACCESS_CODE", "").strip(),
+        h5_admin_pin=env.get("H5_ADMIN_PIN", "").strip(),
         h5_session_secret=env.get("H5_SESSION_SECRET", "").strip(),
+        llm_api_base=env.get("LLM_API_BASE", "").strip().rstrip("/"),
+        llm_api_key=env.get("LLM_API_KEY", "").strip(),
+        llm_model=env.get("LLM_MODEL", "").strip(),
+        llm_system_prompt=env.get("LLM_SYSTEM_PROMPT", "你是家庭群里的助手“小云”，回答简洁、友好，用中文。").strip(),
         log_level=env.get("LOG_LEVEL", "INFO").strip().upper() or "INFO",
     )

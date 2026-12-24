@@ -11,6 +11,15 @@ class ParseError(ValueError):
     """指令格式无法解析。"""
 
 
+_REPEAT_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("每天", "daily"),
+    ("每周", "weekly"),
+    ("每月", "monthly"),
+    ("工作日", "workdays"),
+)
+_ALL_TARGET_NAMES = {"所有人", "全员", "大家", "全体", "全部"}
+
+
 @dataclass
 class ParsedTime:
     due: datetime
@@ -76,17 +85,22 @@ def parse_time_prefix(text: str, now: datetime) -> ParsedTime | None:
     if not s:
         return None
 
-    # 每天 HH:MM
-    if s.startswith("每天"):
-        clock = _match_clock(s[2:].lstrip())
-        if not clock:
-            return None
-        hour, minute, consumed = clock
-        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if due <= now:
-            due += timedelta(days=1)
-        rest = s[2:].lstrip()[consumed:].strip()
-        return ParsedTime(due=due, repeat="daily", rest=rest)
+    # 重复提醒前缀：每天 / 每周 / 每月 / 工作日 + HH:MM
+    for prefix, repeat in _REPEAT_PREFIXES:
+        if s.startswith(prefix):
+            tail = s[len(prefix):].lstrip()
+            clock = _match_clock(tail)
+            if not clock:
+                continue
+            hour, minute, consumed = clock
+            due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if due <= now:
+                due += timedelta(days=1)
+            if repeat == "workdays":
+                while due.weekday() >= 5:  # 周六/周日顺延到周一
+                    due += timedelta(days=1)
+            rest = tail[consumed:].strip()
+            return ParsedTime(due=due, repeat=repeat, rest=rest)
 
     # 相对时间：10分钟后 / 2小时后 / 半小时后
     m = _REL_RE.match(s)
@@ -213,6 +227,9 @@ def parse_reminder(
 
     if first in ("我", "自己", "我本人"):
         target_userid, target_name = sender_userid, sender_name
+        time_text = remainder
+    elif first.lstrip("@") in _ALL_TARGET_NAMES:
+        target_userid, target_name = "@all", "全员"
         time_text = remainder
     elif first.startswith("@") or any(
         first == str(u.get("userid")) or first.casefold() == str(u.get("name", "")).casefold()

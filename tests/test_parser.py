@@ -133,3 +133,38 @@ def test_parse_reminder_missing_content_raises():
     with pytest.raises(ParseError) as exc:
         parse_reminder("张三 明天 9:00", "me", "我", USERS, NOW)
     assert "缺少提醒内容" in str(exc.value)
+
+
+def test_time_weekly():
+    p = parse_time_prefix("每周 9:00 开周会", NOW)
+    assert p.repeat == "weekly"
+    assert p.due == datetime(2026, 12, 25, 9, 0, tzinfo=TZ)
+    assert p.rest == "开周会"
+
+
+def test_time_monthly():
+    p = parse_time_prefix("每月 20:00 交房租", NOW)
+    assert p.repeat == "monthly"
+    assert p.due == datetime(2026, 12, 24, 20, 0, tzinfo=TZ)
+    assert p.rest == "交房租"
+
+
+def test_time_workdays_skip_weekend():
+    # 2026-12-24 是周四；周五 8:30 已过？NOW 15:00 → 今天已过 → 明天(周五) 8:30
+    p = parse_time_prefix("工作日 8:30 打卡", NOW)
+    assert p.repeat == "workdays"
+    assert p.due == datetime(2026, 12, 25, 8, 30, tzinfo=TZ)
+    # 周六早上 9 点的“工作日”应顺延到下周一
+    sat = datetime(2026, 12, 26, 7, 0, tzinfo=TZ)
+    p2 = parse_time_prefix("工作日 9:00 打卡", sat)
+    assert p2.repeat == "workdays"
+    assert p2.due == datetime(2026, 12, 28, 9, 0, tzinfo=TZ)
+
+
+def test_parse_reminder_all_target():
+    for word in ("全员", "所有人", "大家"):
+        cmd = parse_reminder(f"{word} 明天 9:00 大扫除", "me", "我", USERS, NOW)
+        assert cmd.target_userid == "@all"
+        assert cmd.target_name == "全员"
+        assert cmd.content == "大扫除"
+        assert cmd.due == datetime(2026, 12, 25, 9, 0, tzinfo=TZ)

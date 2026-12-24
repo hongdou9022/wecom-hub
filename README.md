@@ -2,10 +2,10 @@
 
 基于**企业微信智能机器人（WebSocket 长连接）** + **企业微信自建应用消息**的家庭/小团队通知与提醒服务：
 
-- 📢 **全员通报**：在机器人单聊或内部群 `@小云助手 通知 …`，也可以直接在 **H5 家庭面板** 里点一下发送，调用自建应用 `message/send` 推给 `@all`
-- ⏰ **定时提醒指定成员**：`@小云助手 提醒 张三 明天 9:00 交房租`，或在 **H5 面板** 选人、选时间、填内容；到点用自建应用消息推给张三（没和机器人聊过天也能收到）
-- 💬 **对话应答**：帮助、我是谁、提醒列表、取消提醒，以及 `/data/faq.json` 关键词自动回复
-- 📱 **H5 家庭面板**：手机浏览器 / 微信内打开即可用，不用装企业微信；访问码 + 选择“我是谁”登录（HMAC 签名 Cookie，30 天）
+- 📢 **全员通报**：在机器人单聊或内部群 `@小云助手 通知 …`，也可以直接在 **H5 家庭面板** 里点一下发送，调用自建应用 `message/send` 推给 `@all`，并自动带上发送人姓名
+- ⏰ **定时提醒指定成员**：`@小云助手 提醒 张三 明天 9:00 交房租`，或在 **H5 面板** 选人、选时间、填内容；支持**每天 / 每周 / 每月 / 工作日**重复，对象可选**全员**；到点用自建应用消息推给目标（没和机器人聊过天也能收到），并带上创建者姓名
+- 💬 **对话应答**：帮助、我是谁、提醒列表、取消提醒、`/data/faq.json` 关键词自动回复；配置 `LLM_*` 后还能自由对话
+- 📱 **H5 家庭面板**：手机浏览器 / 微信内打开即可用；每位成员有**独立登录码**（PBKDF2 加盐存储），管理员可在「成员」页重置；提醒列表与历史记录按人隔离，管理员可查看全部
 - 🔌 **本地 HTTP 接口**：`/healthz`、`/api/broadcast`、`/api/send`（仅绑定 127.0.0.1）
 - 🐳 **单容器部署**：GitHub Actions 自动构建并推送 `ghcr.io/hongdou9022/wecom-hub:latest`，服务器只负责拉镜像运行；不需要公网回调地址、域名备案或开放入站端口 —— 只需能出站访问企业微信
 
@@ -17,7 +17,7 @@
 企业微信用户 ──单聊/群@──▶ 智能机器人（长连接 WSS）
                                  │
                                  ▼
-                        wecom-hub 容器（oc）
+                        wecom-hub 容器（如 oc2）
                      ├─ 指令解析（提醒/通报/帮助）
                      ├─ SQLite 定时表（/data/wecom-hub.db）
                      └─ 到点调用自建应用 API ──▶ message/send ──▶ 指定成员 / @all
@@ -33,7 +33,7 @@
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/hongdou9022/wecom-hub/main/docker-compose.yml
 curl -fsSLO https://raw.githubusercontent.com/hongdou9022/wecom-hub/main/.env.example
-mv .env.example .env && vi .env     # 填凭据与 H5 访问码
+mv .env.example .env && vi .env     # 填凭据与 H5_ADMIN_PIN
 docker compose pull && docker compose up -d
 docker compose logs -f
 ```
@@ -68,16 +68,18 @@ docker compose up -d
 | `WECOM_BOT_SECRET` | ✅ | 智能机器人 Secret（同页面获取） |
 | `TZ` | | 默认 `Asia/Shanghai` |
 | `ALLOW_ALL_BROADCAST` | | 默认 `true`：所有人都能发「通知/公告」；设为 `false` 则只有 `ADMIN_USERIDS` 能发 |
-| `ADMIN_USERIDS` | | 管理员 userid 列表（英文逗号分隔），可查看全部提醒、取消任意提醒 |
+| `ADMIN_USERIDS` | | 管理员 userid 列表（英文逗号分隔）：可查看全部提醒与历史、取消任意提醒、在 H5「成员」页重置登录码、不受 `ALLOW_ALL_BROADCAST` 限制 |
 | `NOTIFY_CREATOR` | | 默认 `true`：提醒发给别人后，机器人单聊回执给创建者 |
-| `API_KEY` | | 不填则 `/api/*` 管理接口禁用；填了后请求头带 `X-API-Key` |
-| `H5_ACCESS_CODE` | | **H5 面板访问码**；不填则 H5 面板与 `/h5/api/*` 全部禁用（503） |
-| `H5_SESSION_SECRET` | | 可选，Cookie 签名密钥；不填则用 `API_KEY + H5_ACCESS_CODE` 派生 |
+| `API_KEY` | | 不填则 `/api/*` 管理接口禁用；填了后请求头带 `X-API-Key`；同时用于派生 H5 Cookie 签名密钥 |
+| `H5_ADMIN_PIN` | | 管理员的 H5 初始登录码（4–8 位数字，建议 6 位）；不填则首次启动自动生成并打印在日志中 |
+| `H5_SESSION_SECRET` | | 可选，Cookie 签名密钥；不填则用 `API_KEY` 派生 |
+| `LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL` | | 可选，OpenAI 兼容接口（如 `https://api.deepseek.com/v1`、`gpt-4o-mini`），三项都填后机器人支持自由对话 |
+| `LLM_SYSTEM_PROMPT` | | 可选，自由对话的系统提示词 |
 | `FAQ_PATH` | | 默认 `/data/faq.json`，关键词自动回复配置，格式见 `examples/faq.json` |
 
 ### 企业微信后台要做的配置
 
-1. **自建应用**：应用管理 → 自建 → 应用详情 → 企业可信 IP 填服务器出口 IP（如 oc：`129.154.61.212`），多个用 `;` 分隔。
+1. **自建应用**：应用管理 → 自建 → 应用详情 → 企业可信 IP 填服务器出口 IP（如 oc2：`146.56.103.121`），多个用 `;` 分隔。
 2. **智能机器人**：智能专区 → 智能机器人 → 新建 → **API 模式** → **使用长连接**，复制 Bot ID 和 Secret；「使用方式」选多人使用，可使用成员选全员。
 3. **微信插件**（可选，让家人不装企业微信也能收到自建应用消息）：我的企业 → 微信插件 → 生成邀请二维码；确保勾选「允许成员在微信插件中接收和回复聊天消息」。
 4. 把机器人拉进群（内部群）或让成员在「通讯录 → 智能机器人」里找到它发起单聊。
@@ -88,12 +90,15 @@ docker compose up -d
 
 同一容器同时提供 H5 面板和后端接口，Caddy/Nginx 把域名反代到 `127.0.0.1:18080` 即可（如 `xyzs.862863.xyz`）：
 
-- `/`：手机端单页（发提醒 / 全员通知 / 待提醒），无外部 CDN 依赖
+- `/`：手机端单页（发提醒 / 全员通知 / 待提醒与历史 / 成员管理），无外部 CDN 依赖
+- **独立账号**：下拉选「我是谁」+ 输入个人登录码（4–8 位数字）。登录码用 PBKDF2-SHA256 加盐哈希存 `h5_users` 表；连续输错 5 次锁定 15 分钟
+- **管理员**：`ADMIN_USERIDS` 中的成员登录后可见「成员」页签，可给任意成员生成/重置 6 位登录码（只展示一次）；待提醒页可勾选「查看全部成员」
 - `/h5/api/members`：成员下拉（姓名 + userid）
-- `POST /h5/api/login`：`{code, userid}` → 写入 HttpOnly 签名 Cookie（30 天，`SameSite=Lax`，HTTPS 下 `Secure`）
-- `GET /h5/api/reminders`、`POST /h5/api/reminders`（`{target_userid, due:"2026-12-25T09:00", content, repeat:"daily"}`）、`DELETE /h5/api/reminders/{id}`
-- `POST /h5/api/broadcast`：全员通报（权限与机器人一致）
-- 不配置 `H5_ACCESS_CODE` 时 H5 接口全部返回 503，不影响机器人和本地 `/api/*`
+- `POST /h5/api/login`：`{userid, pin}` → 写入 HttpOnly 签名 Cookie（30 天，`SameSite=Lax`，HTTPS 下 `Secure`）
+- `GET /h5/api/reminders[?all=1]`（`all=1` 仅管理员生效）、`POST /h5/api/reminders`（`{target_userid, due:"2026-12-25T09:00", content, repeat:"daily|weekly|monthly|workdays|"}`，`target_userid` 可为 `@all`）、`DELETE /h5/api/reminders/{id}`
+- `GET /h5/api/history[?all=1]`：最近已发送 / 已取消记录
+- `POST /h5/api/broadcast`：全员通报（带发送人姓名，权限与机器人一致）
+- `GET /h5/api/admin/users`、`POST /h5/api/admin/users/{userid}/pin`：管理员查看成员登录码状态、生成/重置登录码（仅管理员）
 
 > 注：H5 页面放在未备案域名上，在微信内置浏览器里也能正常打开（只是不能作为小程序 request 合法域名）。
 > 企业微信侧使用长连接，不需要回调 URL；`qywx.862863.xyz` 可反代到同一面板，作为企业微信内打开的应用主页。
@@ -103,7 +108,9 @@ docker compose up -d
 | 指令 | 示例 | 说明 |
 |---|---|---|
 | 提醒 | `提醒 张三 明天 9:00 交房租` | 到点给张三发应用消息 |
-| 提醒（多种时间） | `提醒 张三 10分钟后 喝水`、`提醒 张三 12月25日 09:00 开会`、`提醒 张三 2026-12-25 09:00 开会`、`提醒 张三 每天 8:00 吃药` | 支持今天/明天/后天、日期、相对时间、每天 |
+| 提醒（多种时间） | `提醒 张三 10分钟后 喝水`、`提醒 张三 12月25日 09:00 开会`、`提醒 张三 2026-12-25 09:00 开会` | 支持今天/明天/后天、日期、相对时间 |
+| 重复提醒 | `提醒 张三 每天 8:00 吃药`、`每周 9:00 开周会`、`每月 9:00 交房租`、`工作日 8:30 打卡` | 每次发送后自动排下一次；工作日遇周末顺延到周一 |
+| 提醒全员 | `提醒 全员 明天 9:00 大扫除` | 对象写 全员 / 所有人 / 大家 / 全体 / 全部 |
 | 提醒自己 | `提醒 明天 9:00 交房租` / `提醒 我 明天 9:00 开会` | 不写对象即提醒自己 |
 | 提醒列表 | `提醒列表` | 列出待提醒事项（管理员可看全部） |
 | 取消提醒 | `取消提醒 3` | 只能取消自己创建的 |
@@ -111,7 +118,7 @@ docker compose up -d
 | 其他 | `帮助`、`我是谁`、`ping` | |
 | 关键词应答 | 见 `examples/faq.json` | 子串匹配，命中即回复 |
 
-时间写法支持：`今天/明天/后天 HH:MM`、`HH:MM`（已过则明天）、`HH:MM`/`H点`、`M月D日 HH:MM`、`YYYY-MM-DD HH:MM`、`N分钟后/小时后/天后`、`半小时后`、`每天 HH:MM`；支持 `上午/下午/晚上` 修饰。
+时间写法支持：`今天/明天/后天 HH:MM`、`HH:MM`（已过则明天）、`HH:MM`/`H点`、`M月D日 HH:MM`、`YYYY-MM-DD HH:MM`、`N分钟后/小时后/天后`、`半小时后`、`每天/每周/每月/工作日 HH:MM`；支持 `上午/下午/晚上` 修饰。
 
 ## 运维
 

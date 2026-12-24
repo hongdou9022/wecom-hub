@@ -14,6 +14,7 @@
     --primary: #4f46e5;
     --primary-2: #7c3aed;
     --danger: #e5484d;
+    --ok: #12a150;
     --border: #e5e7ef;
     --radius: 16px;
   }
@@ -50,12 +51,10 @@
   }
   h2 { font-size: 17px; margin: 0 0 12px; }
   label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
-  label.row { display: flex; align-items: center; gap: 8px; color: var(--text); }
-  label.row input { width: auto; margin: 0; }
   input[type="password"], input[type="text"], input[type="datetime-local"], select, textarea {
     width: 100%;
     margin-top: 6px;
-    padding: 12px 12px;
+    padding: 12px;
     font-size: 16px;
     color: var(--text);
     background: #fafbff;
@@ -87,9 +86,10 @@
   }
   .primary:active { transform: translateY(1px); }
   .primary:disabled { opacity: .6; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
   .tab {
-    flex: 1;
+    flex: 1 1 30%;
+    min-width: 78px;
     border: 1px solid var(--border);
     background: var(--card);
     border-radius: 12px;
@@ -114,6 +114,8 @@
   .hidden { display: none !important; }
   .row { display: flex; align-items: center; gap: 10px; }
   .between { justify-content: space-between; }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin: 0 0 10px; }
+  .check input { width: auto; margin: 0; }
   .reminder {
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -121,11 +123,39 @@
     margin-bottom: 10px;
     background: #fbfcff;
   }
-  .reminder .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .reminder .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; gap: 8px; }
   .reminder .content { font-size: 15px; word-break: break-word; }
-  .reminder .cancel { color: var(--danger); background: none; border: none; font-size: 13px; cursor: pointer; padding: 2px 4px; }
+  .reminder .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .reminder .cancel { color: var(--danger); background: none; border: none; font-size: 13px; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+  .reminder.done { opacity: .72; background: #f7f8fb; }
   .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 20px 0; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .badge { font-size: 11px; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
+  .badge.ok { background: #dcfce7; color: #166534; }
+  .badge.no { background: #fee2e2; color: #991b1b; }
+  .userrow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--border); gap: 8px; }
+  .userrow:last-child { border-bottom: none; }
+  .userrow .name { font-size: 15px; }
+  .userrow .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .smallbtn {
+    border: 1px solid var(--primary);
+    background: #fff;
+    color: var(--primary);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .codebox {
+    margin-top: 12px;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 14px;
+  }
+  .codebox .pin { font-size: 26px; font-weight: 700; letter-spacing: 4px; color: var(--primary); margin: 4px 0; }
   .toast {
     position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%) translateY(20px);
     background: rgba(31, 36, 48, .92); color: #fff; padding: 10px 18px; border-radius: 999px;
@@ -141,7 +171,7 @@
     <div class="hero-title">☁️ 小云助手</div>
     <div class="hero-sub">家庭通知 · 定时提醒</div>
     <div id="userBar" class="userbar hidden">
-      <span class="who">👤 <span id="userName"></span></span>
+      <span class="who">👤 <span id="userName"></span><span id="adminBadge" class="hidden"> · 管理员</span></span>
       <button id="logoutBtn" class="linkbtn">退出</button>
     </div>
   </header>
@@ -151,12 +181,12 @@
     <label>我是谁
       <select id="loginUser"></select>
     </label>
-    <label>家庭访问码
-      <input id="loginCode" type="password" autocomplete="off" placeholder="输入访问码">
+    <label>个人登录码
+      <input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="输入管理员给你的登录码">
     </label>
     <button id="loginBtn" class="primary">进入</button>
     <p id="loginMsg" class="msg"></p>
-    <p class="hint">访问码由管理员设置，仅限家人朋友使用。</p>
+    <p class="hint">每位成员有各自独立的登录码，互不可见。登录码忘记或未设置，找管理员在「成员」里重置。</p>
   </section>
 
   <section id="appView" class="hidden">
@@ -164,6 +194,7 @@
       <button class="tab active" data-tab="remind">⏰ 发提醒</button>
       <button class="tab" data-tab="notify">📢 全员通知</button>
       <button class="tab" data-tab="list">📋 待提醒</button>
+      <button class="tab hidden" id="adminTabBtn" data-tab="admin">👥 成员</button>
     </nav>
 
     <div id="tab-remind" class="card">
@@ -173,7 +204,15 @@
       <label>时间
         <input id="rTime" type="datetime-local">
       </label>
-      <label class="row"><input id="rDaily" type="checkbox"> 每天这个时间重复</label>
+      <label>重复
+        <select id="rRepeat">
+          <option value="">不重复</option>
+          <option value="daily">每天</option>
+          <option value="weekly">每周</option>
+          <option value="monthly">每月</option>
+          <option value="workdays">工作日（周一至周五）</option>
+        </select>
+      </label>
       <label>提醒内容
         <textarea id="rContent" maxlength="500" rows="3" placeholder="例如：记得带钥匙 / 交房租"></textarea>
       </label>
@@ -182,8 +221,9 @@
         <button class="chip" data-quick="hour">1 小时后</button>
         <button class="chip" data-quick="tonight">今晚 20:00</button>
         <button class="chip" data-quick="tomorrow9">明天 9:00</button>
+        <button class="chip" data-quick="nextmonday9">下周一 9:00</button>
       </div>
-      <p class="hint">到点后，小云助手会把这条提醒推送到对方的企业微信 / 微信。</p>
+      <p class="hint">到点后，小云助手会把提醒推送给对方的企业微信 / 微信。</p>
     </div>
 
     <div id="tab-notify" class="card hidden">
@@ -191,15 +231,27 @@
         <textarea id="nContent" maxlength="1000" rows="4" placeholder="例如：明天上午 9 点停水，请提前储水"></textarea>
       </label>
       <button id="nSubmit" class="primary">发送给所有人</button>
-      <p class="hint">会以「📢 全员通报」发给企业里的所有成员（微信插件也能收到）。</p>
+      <p class="hint">会以「📢 全员通报（来自 你的名字）」发给所有成员（微信插件也能收到）。</p>
     </div>
 
     <div id="tab-list" class="card hidden">
       <div class="row between">
-        <h2>我设置的待提醒</h2>
+        <h2>待提醒事项</h2>
         <button id="refreshBtn" class="linkbtn" style="color: var(--primary)">刷新</button>
       </div>
+      <label id="allWrap" class="check hidden"><input id="showAll" type="checkbox"> 查看全部成员的提醒（管理员）</label>
       <div id="reminderList"></div>
+      <div id="historyWrap" class="hidden">
+        <h2 style="margin-top:16px;font-size:15px;color:var(--muted)">最近记录</h2>
+        <div id="historyList"></div>
+      </div>
+    </div>
+
+    <div id="tab-admin" class="card hidden">
+      <h2>成员与登录码</h2>
+      <div id="userList"></div>
+      <div id="pinResult" class="codebox hidden"></div>
+      <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
     </div>
   </section>
 
@@ -209,7 +261,7 @@
 
 <script>
 (function () {
-  var state = { user: null, members: [], reminders: [] };
+  var state = { user: null, members: [], reminders: [], history: [], h5users: [] };
 
   function $(id) { return document.getElementById(id); }
   function show(el, visible) { el.classList.toggle('hidden', !visible); }
@@ -218,7 +270,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(t._timer);
-    t._timer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+    t._timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
   }
   function pad(n) { return String(n).padStart(2, '0'); }
   function toLocalInput(d) {
@@ -246,14 +298,29 @@
     return toLocalInput(d);
   }
 
-  function fillUserSelect(select, members, addSelfLabel) {
+  function fillSelect(select, members, currentUid, withAll) {
     select.innerHTML = '';
+    if (withAll) {
+      var allOpt = document.createElement('option');
+      allOpt.value = '@all';
+      allOpt.textContent = '📢 全员';
+      select.appendChild(allOpt);
+    }
     members.forEach(function (m) {
       var opt = document.createElement('option');
       opt.value = m.userid;
-      opt.textContent = m.name === (state.user && state.user.name) && addSelfLabel ? (m.name + '（我自己）') : m.name;
+      opt.textContent = (m.userid === currentUid) ? (m.name + '（我自己）') : m.name;
       select.appendChild(opt);
     });
+  }
+
+  function showAdminUI(isAdmin) {
+    show($('adminTabBtn'), isAdmin);
+    show($('allWrap'), isAdmin);
+    show($('adminBadge'), isAdmin);
+    if (!isAdmin) {
+      $('showAll').checked = false;
+    }
   }
 
   function enterApp(user) {
@@ -262,10 +329,13 @@
     show($('userBar'), true);
     show($('loginView'), false);
     show($('appView'), true);
-    fillUserSelect($('rTarget'), state.members, true);
+    showAdminUI(user.is_admin);
+    fillSelect($('rTarget'), state.members, user.userid, true);
     $('rTarget').value = user.userid;
     $('rTime').value = defaultTime();
-    loadReminders();
+    $('rRepeat').value = '';
+    loadList();
+    if (user.is_admin) loadAdminUsers();
   }
 
   function showLogin(msg) {
@@ -280,7 +350,7 @@
   function loadMembers() {
     return api('/h5/api/members').then(function (data) {
       state.members = data.members || [];
-      fillUserSelect($('loginUser'), state.members, false);
+      fillSelect($('loginUser'), state.members, null, false);
     }).catch(function (e) {
       $('loginMsg').textContent = e.message;
     });
@@ -295,14 +365,14 @@
   }
 
   function login() {
-    var code = $('loginCode').value.trim();
+    var pin = $('loginPin').value.trim();
     var userid = $('loginUser').value;
-    if (!code) { $('loginMsg').textContent = '请输入访问码'; return; }
     if (!userid) { $('loginMsg').textContent = '请选择你是谁'; return; }
+    if (!pin) { $('loginMsg').textContent = '请输入登录码'; return; }
     $('loginBtn').disabled = true;
     $('loginMsg').textContent = '';
-    api('/h5/api/login', { method: 'POST', body: JSON.stringify({ code: code, userid: userid }) })
-      .then(function (data) { $('loginCode').value = ''; enterApp(data.user); })
+    api('/h5/api/login', { method: 'POST', body: JSON.stringify({ userid: userid, pin: pin }) })
+      .then(function (data) { $('loginPin').value = ''; enterApp(data.user); })
       .catch(function (e) { $('loginMsg').textContent = e.message; $('loginBtn').disabled = false; });
   }
 
@@ -318,12 +388,12 @@
         target_userid: $('rTarget').value,
         due: due,
         content: content,
-        repeat: $('rDaily').checked ? 'daily' : ''
+        repeat: $('rRepeat').value
       })
     }).then(function (data) {
       toast('已设置提醒 #' + data.id + '，' + data.due_text);
       $('rContent').value = '';
-      $('rDaily').checked = false;
+      $('rRepeat').value = '';
       $('rSubmit').disabled = false;
     }).catch(function (e) { toast(e.message); $('rSubmit').disabled = false; });
   }
@@ -341,40 +411,65 @@
       .catch(function (e) { toast(e.message); $('nSubmit').disabled = false; });
   }
 
-  function renderReminders() {
-    var box = $('reminderList');
-    if (!state.reminders.length) {
-      box.innerHTML = '<div class="empty">还没有待提醒的事项</div>';
-      return;
-    }
-    box.innerHTML = '';
-    state.reminders.forEach(function (r) {
-      var div = document.createElement('div');
-      div.className = 'reminder';
-      var top = document.createElement('div');
-      top.className = 'top';
-      var left = document.createElement('span');
-      left.textContent = '#' + r.id + ' · ' + r.due_text + (r.repeat === 'daily' ? ' · 每天' : '');
+  function renderReminderCard(r, done) {
+    var div = document.createElement('div');
+    div.className = 'reminder' + (done ? ' done' : '');
+    var top = document.createElement('div');
+    top.className = 'top';
+    var left = document.createElement('span');
+    left.textContent = '#' + r.id + ' · ' + r.due_text + (r.repeat_label ? ' · ' + r.repeat_label : '');
+    top.appendChild(left);
+    if (!done) {
       var btn = document.createElement('button');
       btn.className = 'cancel';
       btn.textContent = '取消';
       btn.onclick = function () { cancelReminder(r.id); };
-      top.appendChild(left);
       top.appendChild(btn);
-      var content = document.createElement('div');
-      content.className = 'content';
-      content.textContent = (r.target_name ? '提醒 ' + r.target_name + '：' : '') + r.content;
-      div.appendChild(top);
-      div.appendChild(content);
-      box.appendChild(div);
-    });
+    }
+    var content = document.createElement('div');
+    content.className = 'content';
+    content.textContent = (r.target_name ? '提醒 ' + r.target_name + '：' : '') + r.content;
+    div.appendChild(top);
+    div.appendChild(content);
+    var isAllView = $('showAll').checked;
+    if (done) {
+      var statusMap = { sent: '已发送', cancelled: '已取消', failed: '发送失败' };
+      var sub = document.createElement('div');
+      sub.className = 'sub';
+      sub.textContent = (statusMap[r.status] || r.status) + ' · 来自 ' + r.creator_name;
+      div.appendChild(sub);
+    } else if (isAllView || r.creator_name) {
+      var sub2 = document.createElement('div');
+      sub2.className = 'sub';
+      sub2.textContent = '创建者：' + r.creator_name;
+      div.appendChild(sub2);
+    }
+    return div;
   }
 
-  function loadReminders() {
-    return api('/h5/api/reminders').then(function (data) {
-      state.reminders = data.reminders || [];
-      renderReminders();
-    }).catch(function (e) {
+  function renderList() {
+    var box = $('reminderList');
+    box.innerHTML = '';
+    if (!state.reminders.length) {
+      box.innerHTML = '<div class="empty">还没有待提醒的事项</div>';
+    } else {
+      state.reminders.forEach(function (r) { box.appendChild(renderReminderCard(r, false)); });
+    }
+    var hbox = $('historyList');
+    hbox.innerHTML = '';
+    if (state.history.length) {
+      state.history.slice(0, 12).forEach(function (r) { hbox.appendChild(renderReminderCard(r, true)); });
+      show($('historyWrap'), true);
+    } else {
+      show($('historyWrap'), false);
+    }
+  }
+
+  function loadList() {
+    var q = ($('showAll').checked) ? '?all=1' : '';
+    var p1 = api('/h5/api/reminders' + q).then(function (data) { state.reminders = data.reminders || []; });
+    var p2 = api('/h5/api/history' + q).then(function (data) { state.history = data.history || []; });
+    return Promise.all([p1, p2]).then(renderList).catch(function (e) {
       if (e.status === 401) showLogin('登录已过期，请重新登录');
     });
   }
@@ -382,14 +477,76 @@
   function cancelReminder(id) {
     api('/h5/api/reminders/' + id, { method: 'DELETE' }).then(function () {
       toast('已取消提醒 #' + id);
-      loadReminders();
+      loadList();
     }).catch(function (e) { toast(e.message); });
+  }
+
+  function loadAdminUsers() {
+    return api('/h5/api/admin/users').then(function (data) {
+      state.h5users = data.users || [];
+      var box = $('userList');
+      box.innerHTML = '';
+      state.h5users.forEach(function (u) {
+        var row = document.createElement('div');
+        row.className = 'userrow';
+        var info = document.createElement('div');
+        var nm = document.createElement('div');
+        nm.className = 'name';
+        nm.textContent = u.name;
+        var badge = document.createElement('span');
+        badge.className = 'badge ' + (u.has_pin ? 'ok' : 'no');
+        badge.textContent = u.has_pin ? '已设置登录码' : '未设置登录码';
+        nm.appendChild(badge);
+        if (u.is_admin) {
+          var ab = document.createElement('span');
+          ab.className = 'badge';
+          ab.textContent = '管理员';
+          nm.appendChild(ab);
+        }
+        var meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = u.userid;
+        info.appendChild(nm);
+        info.appendChild(meta);
+        var btn = document.createElement('button');
+        btn.className = 'smallbtn';
+        btn.textContent = u.has_pin ? '重置登录码' : '生成登录码';
+        btn.onclick = function () { resetPin(u); };
+        row.appendChild(info);
+        row.appendChild(btn);
+        box.appendChild(row);
+      });
+    }).catch(function () {});
+  }
+
+  function resetPin(u) {
+    if (u.has_pin && !confirm('重置 ' + u.name + ' 的登录码？旧登录码会立即失效。')) return;
+    api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/pin', { method: 'POST', body: '{}' })
+      .then(function (data) {
+        var box = $('pinResult');
+        box.innerHTML = '';
+        var title = document.createElement('div');
+        title.textContent = '🔑 ' + data.name + ' 的新登录码（只显示这一次）：';
+        var pin = document.createElement('div');
+        pin.className = 'pin';
+        pin.textContent = data.pin;
+        var tip = document.createElement('div');
+        tip.textContent = '请复制后私下发给对方，让对方在面板登录页输入。';
+        box.appendChild(title);
+        box.appendChild(pin);
+        box.appendChild(tip);
+        show(box, true);
+        loadAdminUsers();
+        toast('已生成新登录码');
+      })
+      .catch(function (e) { toast(e.message); });
   }
 
   function switchTab(name) {
     document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
-    ['remind', 'notify', 'list'].forEach(function (n) { show($('tab-' + n), n === name); });
-    if (name === 'list') loadReminders();
+    ['remind', 'notify', 'list', 'admin'].forEach(function (n) { show($('tab-' + n), n === name); });
+    if (name === 'list') loadList();
+    if (name === 'admin') loadAdminUsers();
   }
 
   function setQuickTime(kind) {
@@ -402,19 +559,26 @@
     } else if (kind === 'tomorrow9') {
       d.setDate(d.getDate() + 1);
       d.setHours(9, 0, 0, 0);
+    } else if (kind === 'nextmonday9') {
+      var day = d.getDay();
+      var diff = ((8 - day) % 7) || 7;
+      d.setDate(d.getDate() + diff);
+      d.setHours(9, 0, 0, 0);
     }
     $('rTime').value = toLocalInput(d);
   }
 
   $('loginBtn').addEventListener('click', login);
-  $('loginCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+  $('loginPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
   $('rSubmit').addEventListener('click', submitReminder);
   $('nSubmit').addEventListener('click', submitBroadcast);
-  $('refreshBtn').addEventListener('click', loadReminders);
+  $('refreshBtn').addEventListener('click', loadList);
+  $('showAll').addEventListener('change', loadList);
   $('logoutBtn').addEventListener('click', function () {
     api('/h5/api/logout', { method: 'POST', body: '{}' }).catch(function () {}).then(function () {
       showLogin();
       $('loginMsg').textContent = '';
+      $('pinResult').classList.add('hidden');
     });
   });
   document.querySelectorAll('.tab').forEach(function (b) {

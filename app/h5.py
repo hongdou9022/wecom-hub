@@ -1,4 +1,4 @@
-"""H5 家庭面板：静态页面 + 免企业微信的操作接口（Cookie 会话）。"""
+"""H5 家庭面板：静态页面 + 独立账号登录 + 免企业微信的操作接口。"""
 
 from __future__ import annotations
 
@@ -15,13 +15,19 @@ from typing import Any
 from aiohttp import web
 
 from .config import Config
-from .service import Hub
+from .pins import gen_pin, hash_pin, verify_pin
+from .service import REPEAT_LABELS, REPEAT_VALUES, Hub, next_due
 
 log = logging.getLogger("wecom_hub.h5")
 
 COOKIE_NAME = "wecom_hub_session"
 COOKIE_DAYS = 30
 STATIC_DIR = Path(__file__).parent / "static"
+
+# 简单的内存防爆破：同一账号连续失败 5 次锁定 15 分钟
+_MAX_FAILS = 5
+_LOCK_SECONDS = 15 * 60
+_fails: dict[str, list[float]] = {}
 
 
 # ---------- 会话 token（HMAC-SHA256 签名，无需服务端存储） ----------
@@ -30,8 +36,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 def _session_secret(cfg: Config) -> str:
     if cfg.h5_session_secret:
         return cfg.h5_session_secret
-    base = f"{cfg.api_key}|{cfg.h5_access_code}|wecom-hub-h5"
-    return hashlib.sha256(base.encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{cfg.api_key}|wecom-hub-h5".encode("utf-8")).hexdigest()
 
 
 def make_token(secret: str, uid: str, name: str, days: int = COOKIE_DAYS) -> str:
@@ -72,22 +77,32 @@ def verify_token(secret: str, token: str | None) -> dict[str, Any] | None:
 def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> None:
     secret = _session_secret(cfg)
 
-    def _h5_enabled() -> bool:
-        return bool(cfg.h5_access_code)
-
     def _err(message: str, status: int = 400) -> web.Response:
         return web.json_response({"ok": False, "error": message}, status=status)
+
+    async def _synced_users() -> list[dict[str, Any]]:
+        users = await hub.app.list_users()
+        hub.store.sync_h5_users(users, cfg.admin_userids)
+        return users
 
     def _session(request: web.Request) -> dict[str, Any] | None:
         return verify_token(secret, request.cookies.get(COOKIE_NAME))
 
-    def _require(request: web.Request) -> tuple[dict[str, Any] | None, web.Response | None]:
-        if not _h5_enabled():
-            return None, _err("H5 面板未配置访问码（H5_ACCESS_CODE）", 503)
+    async def _auth(request: web.Request) -> tuple[dict[str, Any] | None, web.Response | None]:
         session = _session(request)
         if not session:
             return None, _err("请先登录", 401)
-        return session, None
+        user = hub.store.get_h5_user(str(session["uid"]))
+        if not user:
+            return None, _err("账号不存在，请重新登录", 401)
+        return user, None
+
+    def _user_payload(user: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "userid": user["userid"],
+            "name": user["name"] or user["userid"],
+            "is_admin": bool(user.get("is_admin")),
+        }
 
     async def index(_: web.Request) -> web.StreamResponse:
         page = STATIC_DIR / "index.html"
@@ -101,33 +116,49 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         return web.Response(status=204)
 
     async def members(_: web.Request) -> web.Response:
-        """登录前需要选择“我是谁”，仅返回姓名与 userid。"""
-        if not _h5_enabled():
-            return _err("H5 面板未配置访问码（H5_ACCESS_CODE）", 503)
-        users = await hub.app.list_users()
+        """登录页下拉用：仅返回姓名和 userid。"""
+        await _synced_users()
+        rows = hub.store.list_h5_users()
         return web.json_response(
-            {"ok": True, "members": [{"userid": u["userid"], "name": u["name"]} for u in users]}
+            {"ok": True, "members": [{"userid": r["userid"], "name": r["name"]} for r in rows]}
         )
 
     async def login(request: web.Request) -> web.Response:
-        if not _h5_enabled():
-            return _err("H5 面板未配置访问码（H5_ACCESS_CODE）", 503)
         try:
             data = await request.json()
         except Exception:  # noqa: BLE001
             return _err("请求格式错误")
-        code = str(data.get("code", "")).strip()
         userid = str(data.get("userid", "")).strip()
-        users = await hub.app.list_users()
-        user = next((u for u in users if u["userid"] == userid), None)
+        pin = str(data.get("pin", "")).strip()
+        if not userid or not pin:
+            return _err("请选择成员并输入登录码")
+        if len(pin) > 32:
+            return _err("登录码不正确", 401)
+
+        state = _fails.get(userid)
+        now = time.time()
+        if state and state[1] > now:
+            mins = int((state[1] - now) // 60) + 1
+            return _err(f"登录码错误次数过多，请 {mins} 分钟后再试", 429)
+
+        await _synced_users()
+        user = hub.store.get_h5_user(userid)
         if not user:
             return _err("成员不存在，请刷新页面重试", 401)
-        if not hmac.compare_digest(code.encode("utf-8"), cfg.h5_access_code.encode("utf-8")):
-            await _sleep(0.6)  # 简单防爆破
-            return _err("访问码不正确", 401)
-        token = make_token(secret, user["userid"], user["name"])
-        resp = web.json_response({"ok": True, "user": user})
-        proto = request.headers.get("X-Forwarded-Proto", "https")
+        if not verify_pin(pin, user.get("pin_hash"), user.get("pin_salt")):
+            state = state or [0.0, 0.0]
+            state[0] += 1
+            if state[0] >= _MAX_FAILS:
+                state[0] = 0
+                state[1] = now + _LOCK_SECONDS
+            _fails[userid] = state
+            log.warning("H5 登录失败：%s（连续 %d 次）", userid, int(state[0] or _MAX_FAILS))
+            return _err("登录码不正确", 401)
+
+        _fails.pop(userid, None)
+        token = make_token(secret, userid, user["name"] or userid)
+        resp = web.json_response({"ok": True, "user": _user_payload(user)})
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
         resp.set_cookie(
             COOKIE_NAME,
             token,
@@ -145,60 +176,85 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         return resp
 
     async def session_info(request: web.Request) -> web.Response:
-        session, error = _require(request)
+        user, error = await _auth(request)
         if error:
             return error
-        assert session is not None
-        return web.json_response(
-            {"ok": True, "user": {"userid": session["uid"], "name": session.get("name", "")}}
-        )
+        assert user is not None
+        return web.json_response({"ok": True, "user": _user_payload(user)})
+
+    def _reminder_payload(r: dict[str, Any], name_map: dict[str, str]) -> dict[str, Any]:
+        return {
+            "id": int(r["id"]),
+            "due_at": int(r["due_at"]),
+            "due_text": hub._fmt_local(int(r["due_at"])),
+            "target_userid": r["target_userid"],
+            "target_name": r["target_name"],
+            "content": r["content"],
+            "repeat": r["repeat"] or "",
+            "repeat_label": REPEAT_LABELS.get(r["repeat"] or "", ""),
+            "creator": r["creator"],
+            "creator_name": name_map.get(r["creator"], r["creator"]),
+            "status": r["status"],
+        }
 
     async def list_reminders(request: web.Request) -> web.Response:
-        session, error = _require(request)
+        user, error = await _auth(request)
         if error:
             return error
-        assert session is not None
-        rows = hub.store.list_pending(session["uid"], limit=50)
+        assert user is not None
+        show_all = request.query.get("all") == "1" and bool(user.get("is_admin"))
+        rows = hub.store.list_pending(None if show_all else user["userid"], limit=80)
+        users = await _synced_users()
+        name_map = {u["userid"]: u["name"] for u in users}
         return web.json_response(
-            {
-                "ok": True,
-                "reminders": [
-                    {
-                        "id": int(r["id"]),
-                        "due_at": int(r["due_at"]),
-                        "due_text": hub._fmt_local(int(r["due_at"])),
-                        "target_userid": r["target_userid"],
-                        "target_name": r["target_name"],
-                        "content": r["content"],
-                        "repeat": r["repeat"] or "",
-                    }
-                    for r in rows
-                ],
-            }
+            {"ok": True, "scope": "all" if show_all else "mine",
+             "reminders": [_reminder_payload(r, name_map) for r in rows]}
+        )
+
+    async def history(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        show_all = request.query.get("all") == "1" and bool(user.get("is_admin"))
+        rows = hub.store.list_recent(None if show_all else user["userid"], limit=30)
+        users = await _synced_users()
+        name_map = {u["userid"]: u["name"] for u in users}
+        return web.json_response(
+            {"ok": True, "history": [_reminder_payload(r, name_map) for r in rows]}
         )
 
     async def create_reminder(request: web.Request) -> web.Response:
-        session, error = _require(request)
+        user, error = await _auth(request)
         if error:
             return error
-        assert session is not None
+        assert user is not None
         try:
             data = await request.json()
         except Exception:  # noqa: BLE001
             return _err("请求格式错误")
         content = str(data.get("content", "")).strip()
-        target_userid = str(data.get("target_userid", "")).strip() or session["uid"]
+        target_userid = str(data.get("target_userid", "")).strip() or user["userid"]
         due_raw = str(data.get("due", "")).strip()
-        repeat = "daily" if str(data.get("repeat", "")).strip() == "daily" else None
+        repeat = str(data.get("repeat", "")).strip()
+        if repeat in ("", "none"):
+            repeat = ""
+        if repeat and repeat not in REPEAT_VALUES:
+            return _err("重复规则不支持")
+        repeat = repeat or None
         if not content:
             return _err("请填写提醒内容")
         if len(content) > 500:
             return _err("提醒内容太长（最多 500 字）")
 
-        users = await hub.app.list_users()
-        target = next((u for u in users if u["userid"] == target_userid), None)
-        if not target:
-            return _err("提醒对象不存在，请刷新页面重试")
+        users = await _synced_users()
+        if target_userid == "@all":
+            target_name = "全员"
+        else:
+            target = next((u for u in users if u["userid"] == target_userid), None)
+            if not target:
+                return _err("提醒对象不存在，请刷新页面重试")
+            target_name = target["name"]
 
         try:
             due_dt = datetime.strptime(due_raw.replace("T", " ")[:16], "%Y-%m-%d %H:%M")
@@ -206,51 +262,49 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
             return _err("时间格式不正确，应为 2026-12-25 09:00")
         due_dt = due_dt.replace(tzinfo=hub.tz)
         now = hub.now()
-        if repeat == "daily":
+        if repeat:
             while due_dt <= now:
-                due_dt += timedelta(days=1)
+                due_dt = next_due(due_dt, repeat)
         elif due_dt <= now:
             return _err("时间已经过去了，请选择未来的时间")
 
         rid = hub.store.add_reminder(
-            creator=session["uid"],
-            target_userid=target["userid"],
-            target_name=target["name"],
+            creator=user["userid"],
+            target_userid=target_userid,
+            target_name=target_name,
             content=content,
             due_at=int(due_dt.timestamp()),
             repeat=repeat,
             chattype="h5",
             chatid="",
         )
-        log.info("H5 新提醒 #%s：%s → %s @ %s", rid, session["uid"], target["name"], due_dt)
+        log.info("H5 新提醒 #%s：%s → %s @ %s (%s)", rid, user["userid"], target_name, due_dt, repeat or "once")
         return web.json_response(
             {"ok": True, "id": rid, "due_text": due_dt.strftime("%Y-%m-%d %H:%M")}
         )
 
     async def cancel_reminder(request: web.Request) -> web.Response:
-        session, error = _require(request)
+        user, error = await _auth(request)
         if error:
             return error
-        assert session is not None
+        assert user is not None
         try:
             rid = int(request.match_info["rid"])
         except ValueError:
             return _err("提醒编号不正确")
         ok = hub.store.cancel_reminder(
-            rid, actor=session["uid"], is_admin=hub._is_admin(session["uid"])
+            rid, actor=user["userid"], is_admin=bool(user.get("is_admin"))
         )
         if not ok:
             return _err("没找到可取消的提醒（只能取消自己创建的）", 404)
-        log.info("H5 取消提醒 #%s by %s", rid, session["uid"])
+        log.info("H5 取消提醒 #%s by %s", rid, user["userid"])
         return web.json_response({"ok": True})
 
     async def broadcast(request: web.Request) -> web.Response:
-        session, error = _require(request)
+        user, error = await _auth(request)
         if error:
             return error
-        assert session is not None
-        if not hub._can_broadcast(session["uid"]):
-            return _err("你没有全员通报权限", 403)
+        assert user is not None
         try:
             data = await request.json()
         except Exception:  # noqa: BLE001
@@ -261,12 +315,70 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         if len(content) > 1000:
             return _err("通报内容太长（最多 1000 字）")
         try:
-            await hub.app.send_text("@all", f"📢 全员通报\n{content}")
+            await hub.broadcast(user["userid"], content)
+        except PermissionError as exc:
+            return _err(str(exc), 403)
         except Exception as exc:  # noqa: BLE001
             log.exception("H5 全员通报失败")
             return _err(f"发送失败：{exc}", 502)
-        log.info("H5 全员通报 by %s：%s", session["uid"], content[:60])
+        log.info("H5 全员通报 by %s：%s", user["userid"], content[:60])
         return web.json_response({"ok": True})
+
+    # ---------- 管理员接口 ----------
+
+    async def admin_users(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        if not user.get("is_admin"):
+            return _err("需要管理员权限", 403)
+        await _synced_users()
+        rows = hub.store.list_h5_users()
+        return web.json_response(
+            {
+                "ok": True,
+                "users": [
+                    {
+                        "userid": r["userid"],
+                        "name": r["name"],
+                        "has_pin": bool(r["has_pin"]),
+                        "is_admin": bool(r["is_admin"]),
+                    }
+                    for r in rows
+                ],
+            }
+        )
+
+    async def admin_reset_pin(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        if not user.get("is_admin"):
+            return _err("需要管理员权限", 403)
+        target_uid = str(request.match_info["userid"])
+        try:
+            data = await request.json()
+        except Exception:  # noqa: BLE001
+            data = {}
+        await _synced_users()
+        target = hub.store.get_h5_user(target_uid)
+        if not target:
+            return _err("成员不存在", 404)
+        pin = str(data.get("pin", "")).strip()
+        if pin:
+            if not (4 <= len(pin) <= 8 and pin.isdigit()):
+                return _err("登录码需为 4–8 位数字")
+        else:
+            pin = gen_pin(6)
+        pin_hash, pin_salt = hash_pin(pin)
+        hub.store.set_h5_pin(target_uid, pin_hash, pin_salt)
+        _fails.pop(target_uid, None)
+        log.info("管理员 %s 重置了 %s 的 H5 登录码", user["userid"], target_uid)
+        return web.json_response(
+            {"ok": True, "userid": target_uid, "name": target["name"], "pin": pin}
+        )
 
     application.router.add_get("/", index)
     application.router.add_get("/favicon.ico", favicon)
@@ -277,10 +389,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
     application.router.add_get("/h5/api/reminders", list_reminders)
     application.router.add_post("/h5/api/reminders", create_reminder)
     application.router.add_delete("/h5/api/reminders/{rid}", cancel_reminder)
+    application.router.add_get("/h5/api/history", history)
     application.router.add_post("/h5/api/broadcast", broadcast)
-
-
-async def _sleep(seconds: float) -> None:
-    import asyncio
-
-    await asyncio.sleep(seconds)
+    application.router.add_get("/h5/api/admin/users", admin_users)
+    application.router.add_post("/h5/api/admin/users/{userid}/pin", admin_reset_pin)
