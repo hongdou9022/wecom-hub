@@ -75,7 +75,15 @@ CREATE TABLE IF NOT EXISTS anniversaries (
     kind        TEXT NOT NULL DEFAULT 'anniversary',
     note        TEXT NOT NULL DEFAULT '',
     creator     TEXT NOT NULL DEFAULT '',
-    created_at  INTEGER NOT NULL
+    created_at  INTEGER NOT NULL,
+    calendar_type TEXT NOT NULL DEFAULT 'solar',
+    lunar_year  INTEGER,
+    lunar_month INTEGER,
+    lunar_day   INTEGER,
+    is_leap     INTEGER NOT NULL DEFAULT 0,
+    remind_time TEXT NOT NULL DEFAULT '09:00',
+    remind_enabled INTEGER NOT NULL DEFAULT 1,
+    last_notified TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_anniv_month_day ON anniversaries(date);
 
@@ -96,6 +104,17 @@ _REMINDER_MIGRATIONS = {
     "escalated_at": "ALTER TABLE reminders ADD COLUMN escalated_at INTEGER",
 }
 
+_ANNIVERSARY_MIGRATIONS = {
+    "calendar_type": "ALTER TABLE anniversaries ADD COLUMN calendar_type TEXT NOT NULL DEFAULT 'solar'",
+    "lunar_year": "ALTER TABLE anniversaries ADD COLUMN lunar_year INTEGER",
+    "lunar_month": "ALTER TABLE anniversaries ADD COLUMN lunar_month INTEGER",
+    "lunar_day": "ALTER TABLE anniversaries ADD COLUMN lunar_day INTEGER",
+    "is_leap": "ALTER TABLE anniversaries ADD COLUMN is_leap INTEGER NOT NULL DEFAULT 0",
+    "remind_time": "ALTER TABLE anniversaries ADD COLUMN remind_time TEXT NOT NULL DEFAULT '09:00'",
+    "remind_enabled": "ALTER TABLE anniversaries ADD COLUMN remind_enabled INTEGER NOT NULL DEFAULT 1",
+    "last_notified": "ALTER TABLE anniversaries ADD COLUMN last_notified TEXT NOT NULL DEFAULT ''",
+}
+
 _DEFAULT_TEMPLATES = [
     ("停水通知", "明天上午 9 点停水，请提前储水。"),
     ("聚餐改时间", "周六家庭聚餐改到晚上 6 点，地点不变。"),
@@ -114,12 +133,19 @@ class Store:
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._migrate_reminders()
+            self._migrate_anniversaries()
             self._seed_templates()
             self._conn.commit()
 
     def _migrate_reminders(self) -> None:
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(reminders)").fetchall()}
         for col, sql in _REMINDER_MIGRATIONS.items():
+            if col not in cols:
+                self._conn.execute(sql)
+
+    def _migrate_anniversaries(self) -> None:
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(anniversaries)").fetchall()}
+        for col, sql in _ANNIVERSARY_MIGRATIONS.items():
             if col not in cols:
                 self._conn.execute(sql)
 
@@ -165,6 +191,18 @@ class Store:
 
     # ---------- 提醒 ----------
 
+    def _new_confirm_token(self) -> str:
+        """5 位短回执码（去除易混淆字符），保证库内唯一。"""
+        alphabet = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+        for _ in range(30):
+            token = "".join(secrets.choice(alphabet) for _ in range(5))
+            hit = self._conn.execute(
+                "SELECT 1 FROM reminders WHERE confirm_token = ? LIMIT 1", (token,)
+            ).fetchone()
+            if not hit:
+                return token
+        return secrets.token_urlsafe(8)
+
     def add_reminder(
         self,
         *,
@@ -193,7 +231,7 @@ class Store:
                     chattype,
                     chatid,
                     int(time.time()),
-                    secrets.token_urlsafe(12),
+                    self._new_confirm_token(),
                 ),
             )
             self._conn.commit()
@@ -582,16 +620,42 @@ class Store:
     # ---------- 纪念日 ----------
 
     def add_anniversary(
-        self, *, creator: str, title: str, date: str, kind: str = "anniversary", note: str = ""
+        self,
+        *,
+        creator: str,
+        title: str,
+        date: str,
+        kind: str = "anniversary",
+        note: str = "",
+        calendar_type: str = "solar",
+        lunar_year: int | None = None,
+        lunar_month: int | None = None,
+        lunar_day: int | None = None,
+        is_leap: bool = False,
+        remind_time: str = "09:00",
+        remind_enabled: bool = True,
     ) -> int:
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO anniversaries (title, date, kind, note, creator, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (title, date, kind, note, creator, int(time.time())),
+                """INSERT INTO anniversaries
+                   (title, date, kind, note, creator, created_at, calendar_type,
+                    lunar_year, lunar_month, lunar_day, is_leap, remind_time, remind_enabled, last_notified)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')""",
+                (
+                    title, date, kind, note, creator, int(time.time()), calendar_type,
+                    lunar_year, lunar_month, lunar_day, 1 if is_leap else 0,
+                    remind_time, 1 if remind_enabled else 0,
+                ),
             )
             self._conn.commit()
             return int(cur.lastrowid)
+
+    def mark_anniversary_notified(self, anniv_id: int, date_key: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE anniversaries SET last_notified = ? WHERE id = ?", (date_key, anniv_id)
+            )
+            self._conn.commit()
 
     def get_anniversary(self, anniv_id: int) -> dict[str, Any] | None:
         with self._lock:

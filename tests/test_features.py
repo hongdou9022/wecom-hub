@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -314,8 +316,8 @@ def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
         assert w2["next_at"] <= int(time.time()) + 86400
 
         text = await hub.send_weather_now("a")
-        assert "【北京·朝阳】" in text and "【上海（上海市）】" in text
-        assert "—— 小云助手" in text and "天气速报" in text
+        assert "📍 北京·朝阳" in text and "📍 上海（上海市）" in text
+        assert "🕘 " in text and "小云助手" in text and "天气速报" in text
         assert fake_app.sent[-1][0] == "@all"
         # 多城市时每块不带独立标题和页脚
         assert all(not heading and not footer for _, _, heading, footer in calls[-2:])
@@ -325,7 +327,7 @@ def test_weather_multi_city_times_send_and_retry(tmp_path, monkeypatch):
         store.set_setting("weather_next_at", "1")
         await hub.process_weather()
         assert fake_app.sent[-1][0] == "@all"
-        assert "【北京·朝阳】" in fake_app.sent[-1][1] and "天气早报" in fake_app.sent[-1][1]
+        assert "📍 北京·朝阳" in fake_app.sent[-1][1] and "天气早报" in fake_app.sent[-1][1]
         assert int(store.get_setting("weather_next_at")) > int(time.time())
         assert "自动" in store.list_logs(1)[0]["detail"]
 
@@ -458,7 +460,10 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             await hub.process_due()
             sent_row = store.get_reminder(rid2)
             token = sent_row["confirm_token"]
-            assert "https://xyzs.862863.xyz/c/" + token in fake_app.sent[-1][1]
+            assert len(token) == 5
+            target_msg = [t for uid, t in fake_app.sent if uid == "b"][-1]
+            assert "https://xyzs.862863.xyz/c/" + token in target_msg
+            assert "━━━━━━━━━━━━━━" in target_msg
             client.session.cookie_jar.clear()
             r = await client.get(f"/c/{token}")
             assert r.status == 200 and "已确认完成" in (await r.text())
@@ -536,6 +541,51 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             assert [x["days_until"] for x in items] == [0, 1]
             anniv_today_id = items[0]["id"]
 
+            # 农历纪念日 + 推送时间/开关 + 日历可见
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={
+                    "title": "农历生日",
+                    "kind": "birthday",
+                    "calendar_type": "lunar",
+                    "lunar_year": 1990,
+                    "lunar_month": 1,
+                    "lunar_day": 1,
+                    "is_leap": False,
+                    "remind_time": "8:30",
+                    "remind_enabled": True,
+                },
+            )
+            assert r.status == 200
+            lunar_anniv = (await r.json())["anniversary"]
+            assert lunar_anniv["calendar_type"] == "lunar"
+            assert lunar_anniv["lunar_text"] == "农历正月初一"
+            assert lunar_anniv["lunar_year"] == 1990 and lunar_anniv["next_date"] == "2027-02-06"
+            assert lunar_anniv["days_until"] == 44
+            assert lunar_anniv["remind_time"] == "08:30" and lunar_anniv["remind_enabled"] is True
+            # 不存在的闰月应报错
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={
+                    "title": "错闰月", "kind": "birthday", "calendar_type": "lunar",
+                    "lunar_year": 2026, "lunar_month": 6, "lunar_day": 1, "is_leap": True,
+                },
+            )
+            assert r.status == 400 and "闰月" in (await r.json())["error"]
+            r = await client.post(
+                "/h5/api/anniversaries",
+                json={"title": "坏时间", "date": str(today), "remind_time": "25:99"},
+            )
+            assert r.status == 400
+            r = await client.get(f"/h5/api/calendar?month={today.strftime('%Y-%m')}")
+            cal_days = (await r.json())["days"]
+            today_cal = cal_days.get(today.isoformat(), {})
+            assert any(a["title"] == "结婚纪念日" for a in today_cal.get("anniversaries", []))
+            r = await client.get(f"/h5/api/calendar?month={lunar_anniv['next_date'][:7]}")
+            cal_days = (await r.json())["days"]
+            lunar_day = cal_days.get(lunar_anniv["next_date"], {})
+            assert any(a["title"] == "农历生日" for a in lunar_day.get("anniversaries", []))
+
             # 操作日志（管理员）
             r = await client.get("/h5/api/logs")
             assert r.status == 200
@@ -578,7 +628,7 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             r = await client.post("/h5/api/admin/weather/send", json={})
             assert r.status == 200
             sent_text = (await r.json())["text"]
-            assert "【上海（上海市）】" in sent_text and "【北京·朝阳】" in sent_text
+            assert "📍 上海（上海市）" in sent_text and "📍 北京·朝阳" in sent_text
             assert fake_app.sent[-1][0] == "@all"
             assert "天气速报" in sent_text
             r = await client.get("/h5/api/logs")
@@ -603,7 +653,7 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
             r = await client.post("/h5/api/admin/weather/send", json={})
             assert r.status == 403
             r = await client.get("/h5/api/anniversaries")
-            assert r.status == 200 and len((await r.json())["anniversaries"]) == 2
+            assert r.status == 200 and len((await r.json())["anniversaries"]) == 3
             r = await client.delete(f"/h5/api/anniversaries/{anniv_today_id}")
             assert r.status == 403
             r = await client.post("/h5/api/broadcast", json={"content": "成员也能发全员"})
@@ -613,3 +663,131 @@ def test_h5_new_features_flow(tmp_path, monkeypatch):
         await hub.close()
 
     asyncio.run(run())
+
+
+def test_anniversary_lunar_math_and_leap_fallback():
+    from app.anniversaries import anniversary_occurrence, anniversary_payload, solar_to_lunar
+
+    assert solar_to_lunar(date(2026, 12, 25))["text"] == "农历冬月十七"
+    leap = solar_to_lunar(date(2025, 7, 25))
+    assert leap["is_leap"] is True and leap["text"] == "农历闰六月初一"
+    # 2 月 29 日公历生日：平年按 2 月 28 日
+    occ, years = anniversary_occurrence(
+        {"id": 1, "title": "x", "date": "2000-02-29", "kind": "birthday", "calendar_type": "solar"},
+        date(2026, 2, 1),
+    )
+    assert occ == date(2026, 2, 28) and years == 26
+    # 闰月纪念日在没有闰月的年份退回平月
+    row = {
+        "id": 2, "title": "闰月生日", "date": "2025-07-25", "kind": "birthday",
+        "calendar_type": "lunar", "lunar_year": 2025, "lunar_month": 6, "lunar_day": 1,
+        "is_leap": 1, "remind_time": "09:00", "remind_enabled": 1,
+    }
+    payload = anniversary_payload(row, date(2026, 12, 24))
+    assert payload and payload["next_date"] > "2026-12-24" and payload["lunar_text"] == "农历闰六月初一"
+
+
+def test_message_card_layout_and_short_confirm_link(tmp_path, monkeypatch):
+    async def fake_fetch(session, key, city_id, city_name, *, with_heading=True, with_footer=True):
+        return "现在 晴 5℃（体感 3℃）\n今天 晴 -2~8℃ · 西北风1级\n湿度 35% · 日出 07:33 / 日落 16:54"
+
+    monkeypatch.setattr("app.service.fetch_weather_text", fake_fetch)
+
+    async def run():
+        cfg, store, hub, fake_app, fake_ws = _make_hub(
+            tmp_path, qweather_api_key="k", h5_base_url="https://xyzs.862863.xyz"
+        )
+        await hub.on_authenticated()
+        await hub.on_text(_frame("a", "发 乙 今晚不回家吃饭"))
+        msg = fake_app.sent[-1][1]
+        assert msg.startswith("📨 甲 的消息\n━━━━━━━━━━━━━━\n")
+        assert "今晚不回家吃饭" in msg and "🕘 " in msg
+        assert "**" not in msg and "`" not in msg
+
+        await hub.on_text(_frame("a", "通知 明天上午停水，请提前储水"))
+        msg = fake_app.sent[-1][1]
+        assert msg.startswith("📢 全员通报\n━━━━━━━━━━━━━━\n")
+        assert "明天上午停水" in msg and "来自" not in msg.splitlines()[2]
+
+        rid = store.add_reminder(
+            creator="a", target_userid="b", target_name="乙", content="吃药",
+            due_at=int(time.time()) - 1,
+        )
+        await hub.process_due()
+        target_msg = [t for uid, t in fake_app.sent if uid == "b"][-1]
+        assert target_msg.startswith("⏰ 定时提醒\n━━━━━━━━━━━━━━\n吃药\n")
+        assert "✅ 完成后请点下方链接确认" in target_msg
+        token = store.get_reminder(rid)["confirm_token"]
+        assert len(token) == 5
+        assert re.search(r"/c/[23456789a-zA-Z]{5}$", target_msg)
+        # 创建者收到独立的纯文本卡片通知（不再走 markdown）
+        creator_msg = [t for uid, t in fake_app.sent if uid == "a"][-1]
+        assert creator_msg.startswith("✅ 提醒已送达\n") and "收件人：乙" in creator_msg
+        assert not fake_ws.sent  # 没有 markdown 机器人消息
+
+        text = await hub._build_weather_digest("☀️ 天气早报")
+        assert text.startswith("☀️ 天气早报 · 北京\n━━━━━━━━━━━━━━\n")
+        assert "📍" not in text
+        assert text.endswith("小云助手") and "━━━━━━━━━━━━━━" in text
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_anniversary_push_time_switch_and_dedupe(tmp_path):
+    async def run():
+        cfg, store, hub, fake_app, _ = _make_hub(tmp_path, h5_base_url="https://x.test")
+        today = hub.now().date()
+        aid = store.add_anniversary(
+            creator="a", title="结婚纪念日",
+            date=f"{today.year - 5}-{today.month:02d}-{today.day:02d}",
+            kind="anniversary", calendar_type="solar", remind_time="00:00", remind_enabled=True,
+        )
+        store.add_anniversary(
+            creator="a", title="关闭提醒的生日",
+            date=f"{today.year - 30}-{today.month:02d}-{today.day:02d}",
+            kind="birthday", calendar_type="solar", remind_time="00:00", remind_enabled=False,
+        )
+        await hub.process_anniversaries()
+        sent = [t for uid, t in fake_app.sent if uid == "@all"]
+        assert len(sent) == 1
+        assert sent[0].startswith("🎂 纪念日提醒\n━━━━━━━━━━━━━━\n今天是「结婚纪念日」")
+        assert "5 周年" in sent[0] and "━━━━━━━━━━━━━━" in sent[0] and "小云助手" in sent[0]
+        assert store.get_anniversary(aid)["last_notified"] == today.isoformat()
+        assert any(l["action"] == "anniversary_sent" for l in store.list_logs())
+        # 同一天不重复推送
+        await hub.process_anniversaries()
+        assert len([t for uid, t in fake_app.sent if uid == "@all"]) == 1
+
+        # 还没到推送时间：不发送
+        future = hub.now() + timedelta(minutes=5)
+        if future.date() == today:
+            store.add_anniversary(
+                creator="a", title="稍后推送", date=f"{today.year - 2}-{today.month:02d}-{today.day:02d}",
+                kind="anniversary", remind_time=future.strftime("%H:%M"), remind_enabled=True,
+            )
+            await hub.process_anniversaries()
+            assert not any("稍后推送" in t for _, t in fake_app.sent)
+
+        # 失败后 10 分钟重试，不标记已推送
+        class BoomApp(FakeApp):
+            async def send_text(self, userid, content):
+                raise RuntimeError("boom")
+
+        hub.app = BoomApp()
+        hub._anniv_retry.clear()
+        store._conn.execute("UPDATE anniversaries SET last_notified='' WHERE id=?", (aid,))
+        store._conn.commit()
+        await hub.process_anniversaries()
+        assert store.get_anniversary(aid)["last_notified"] == ""
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_h5_uses_custom_modal_not_native_dialogs():
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"\b(confirm|prompt|alert)\s*\(", html)
+    for needle in ('id="modalMask"', "function uiConfirm", "function uiPrompt", 'id="annivCalType"', 'id="annivTime"', 'id="annivRemind"'):
+        assert needle in html

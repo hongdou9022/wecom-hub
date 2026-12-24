@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 from aibot import WSClient, generate_req_id
 
+from .anniversaries import anniversary_message, anniversary_payload
 from .config import Config
 from .parser import ParseError, ReminderCommand, parse_reminder, parse_time_prefix, strip_leading_mentions
 from .pins import gen_pin, hash_pin
@@ -31,32 +32,44 @@ from .wecom_app import WeComApp
 
 log = logging.getLogger("wecom_hub.service")
 
-HELP_TEXT = """🤖 **小云助手** 使用说明
+RULE = "━━━━━━━━━━━━━━"
 
-**定时提醒**（发给机器人或在群里 @机器人）
-• `提醒 张三 明天 9:00 交房租`
-• `提醒 张三 10分钟后 喝水`
-• `提醒 张三 每天 8:00 吃药`
-• `提醒 张三 每周 9:00 开周会`
-• `提醒 张三 每月 9:00 交房租`
-• `提醒 张三 工作日 8:30 打卡`
-• `提醒 全员 明天 9:00 大扫除`
-• `提醒 明天 9:00 交房租`（不写人 = 提醒自己）
-• `提醒列表` / `取消提醒 3` / `暂停提醒 3` / `恢复提醒 3`
 
-**立即发送**
-• `发 张三 今晚不回家吃饭`
-• `通知 明天上午停水，请提前储水`（立即全员通报）
-• `通知 明天 9:00 停水`（定时全员通报）
-• 收到提醒后回 `稍后 10分钟`
+def format_card(title: str, body: str, footer: str = "") -> str:
+    """统一的纯文本卡片排版（不依赖 markdown，微信/企微均正常显示）。"""
+    lines = [title, RULE, body.strip()]
+    if footer.strip():
+        lines.extend([RULE, footer.strip()])
+    return "\n".join(lines)
 
-**共享待办**
-• `待办 买菜` / `待办 张三 交房租`
-• `待办列表` / `完成 2`
 
-**其他**
-• `我是谁` 查看自己的 userid
-• `帮助` 显示本说明"""
+HELP_TEXT = """🤖 小云助手 · 使用说明
+━━━━━━━━━━━━━━
+⏰ 定时提醒
+• 提醒 张三 明天 9:00 交房租
+• 提醒 张三 10分钟后 喝水
+• 提醒 张三 每天 8:00 吃药
+• 提醒 张三 每周 9:00 开周会
+• 提醒 张三 每月 9:00 交房租
+• 提醒 张三 工作日 8:30 打卡
+• 提醒 全员 明天 9:00 大扫除
+• 提醒 明天 9:00 交房租（不写人 = 提醒自己）
+• 提醒列表 / 取消提醒 3 / 暂停提醒 3 / 恢复提醒 3
+
+📨 立即发送
+• 发 张三 今晚不回家吃饭
+• 通知 明天上午停水，请提前储水（立即全员）
+• 通知 明天 9:00 停水（定时全员）
+• 收到提醒后回：稍后 10分钟
+
+✅ 共享待办
+• 待办 买菜 / 待办 张三 交房租
+• 待办列表 / 完成 2
+
+🌤 其他
+• 天气：查看最新天气
+• 我是谁：查看自己的 userid
+• 帮助：显示本说明"""
 
 REPEAT_LABELS = {
     "daily": "每天",
@@ -103,6 +116,7 @@ class Hub:
         self.tz = ZoneInfo(cfg.tz)
         self._faq = _Faq()
         self._http: aiohttp.ClientSession | None = None
+        self._anniv_retry: dict[int, int] = {}
         self._init_weather_settings()
 
     # ---------- 基础工具 ----------
@@ -386,7 +400,7 @@ class Hub:
                     self.cfg.qweather_api_key,
                     c["id"],
                     c["name"],
-                    with_heading=single,
+                    with_heading=False,
                     with_footer=False,
                 )
                 blocks.append((c["name"], text))
@@ -394,17 +408,16 @@ class Hub:
                 failed.append(f"{c['name']}（{exc}）")
         if failed:
             raise WeatherError("获取天气失败：" + "；".join(failed))
+        stamp = self.now().strftime("%m-%d %H:%M")
+        footer = f"🕘 {stamp} · 小云助手"
         if single:
-            lines = [blocks[0][1], "—— 小云助手"]
-            return "\n".join(lines)
-        lines = [header]
-        for name, text in blocks:
-            lines.append("")
-            lines.append(f"【{name}】")
-            lines.append(text)
-        lines.append("")
-        lines.append("—— 小云助手")
-        return "\n".join(lines)
+            return format_card(f"{header} · {blocks[0][0]}", blocks[0][1], footer)
+        body_lines: list[str] = []
+        for i, (name, text) in enumerate(blocks):
+            if i:
+                body_lines.append("")
+            body_lines.extend([f"📍 {name}", text.strip()])
+        return format_card(header, "\n".join(body_lines), footer)
 
     async def send_weather_now(self, actor: str = "system") -> str:
         """立即向全员发送一次当前天气（手动触发）。"""
@@ -527,7 +540,7 @@ class Hub:
 
         if cmd in {"我是谁", "谁", "id", "ID", "我的id"}:
             role = "（管理员）" if self._is_admin(sender) else ""
-            await self._reply(frame, f"你的 userid：`{sender}` {role}")
+            await self._reply(frame, f"你的 userid：{sender} {role}".rstrip())
             return
 
         if cmd in {"天气", "查天气", "天气怎么样", "今天天气"}:
@@ -639,7 +652,7 @@ class Hub:
                 await self._reply(frame, reply)
                 return
 
-        await self._reply(frame, "没看懂这条指令～发「帮助」查看用法，例如：\n`提醒 张三 明天 9:00 交房租`\n`发 张三 今晚不回家吃饭`")
+        await self._reply(frame, "没看懂这条指令～发「帮助」查看用法，例如：\n• 提醒 张三 明天 9:00 交房租\n• 发 张三 今晚不回家吃饭")
 
     # ---------- 消息发送 / 通报 ----------
 
@@ -649,17 +662,20 @@ class Hub:
         if not content:
             raise ValueError("内容不能为空")
         sender_name = await self.user_name(sender_uid)
+        stamp = self.now().strftime("%m-%d %H:%M")
         if target_userid == "@all":
             if not self._can_broadcast(sender_uid):
                 raise PermissionError("你没有全员通报权限")
-            await self.app.send_text("@all", f"📢 全员通报（来自 {sender_name}）\n{content}")
+            text = format_card("📢 全员通报", content, f"👤 {sender_name} · 🕘 {stamp}")
+            await self.app.send_text("@all", text)
             self.store.add_log(sender_uid, "broadcast", content[:200])
             return "全员"
         users = await self.app.list_users()
         target = next((u for u in users if u["userid"] == target_userid), None)
         if not target:
             raise ValueError("成员不存在")
-        await self.app.send_text(target_userid, f"📨 来自 {sender_name} 的消息\n{content}")
+        text = format_card(f"📨 {sender_name} 的消息", content, f"🕘 {stamp} · 小云助手")
+        await self.app.send_text(target_userid, text)
         self.store.add_log(sender_uid, "send_immediate", f"给 {target['name']}：{content[:200]}")
         return str(target["name"])
 
@@ -793,7 +809,7 @@ class Hub:
         repeat_note = f"（{repeat_label}重复）" if repeat_label else ""
         await self._reply(
             frame,
-            f"✅ 已设置提醒 **#{rid}**{repeat_note}\n"
+            f"✅ 已设置提醒 #{rid}{repeat_note}\n"
             f"• 时间：{due.strftime('%Y-%m-%d %H:%M')}（{self.cfg.tz}）\n"
             f"• 对象：{target_name}\n"
             f"• 内容：{content}",
@@ -935,13 +951,14 @@ class Hub:
     async def _format_todo_list(self) -> str:
         rows = self.store.list_todos(include_done=False)
         if not rows:
-            return "📭 没有未完成的待办。发 `待办 买菜` 添加一条。"
-        lines = ["📝 **未完成待办**"]
+            return "📭 没有未完成的待办。\n发「待办 买菜」可以添加一条。"
+        lines = ["📝 未完成待办", RULE]
         for r in rows[:30]:
             who = f" → {r['assignee_name']}" if r["assignee_name"] else ""
             due = f"（{r['due_date']}）" if r["due_date"] else ""
-            lines.append(f"`#{r['id']}` {r['title']}{who}{due}")
-        lines.append("\n发 `完成 编号` 标记完成")
+            lines.append(f"#{r['id']}  {r['title']}{who}{due}")
+        lines.append("")
+        lines.append("发「完成 编号」可标记完成")
         return "\n".join(lines)
 
     def _format_reminder_list(self, sender: str) -> str:
@@ -949,15 +966,13 @@ class Hub:
         rows = self.store.list_active(None if show_all else sender, limit=40)
         if not rows:
             return "📭 目前没有待提醒的事项。"
-        lines = ["📋 **待提醒事项**"]
+        lines = ["📋 待提醒事项", RULE]
         for r in rows:
             repeat = f"（{REPEAT_LABELS.get(r['repeat'] or '', '')}）" if r["repeat"] in REPEAT_LABELS else ""
             paused = "⏸ 已暂停 · " if r["status"] == "paused" else ""
             who = f"[{r['creator']}] " if show_all and r["creator"] != sender else ""
-            when = "下次 " + self._fmt_local(r["due_at"]) if r["status"] == "paused" else self._fmt_local(r["due_at"])
-            lines.append(
-                f"`#{r['id']}` {paused}{when} → {r['target_name']}：{r['content']}{repeat} {who}".rstrip()
-            )
+            when = ("下次 " if r["status"] == "paused" else "") + self._fmt_local(r["due_at"])
+            lines.append(f"#{r['id']}  {paused}{when} → {r['target_name']}：{r['content']}{repeat} {who}".rstrip())
         return "\n".join(lines)
 
     # ---------- 定时调度 ----------
@@ -977,6 +992,10 @@ class Hub:
                 await self.process_weather()
             except Exception:  # noqa: BLE001
                 log.exception("处理天气早报失败")
+            try:
+                await self.process_anniversaries()
+            except Exception:  # noqa: BLE001
+                log.exception("处理纪念日提醒失败")
             self.touch_heartbeat()
             try:
                 await asyncio.wait_for(stop.wait(), timeout=5)
@@ -988,10 +1007,21 @@ class Hub:
         if not self.cfg.h5_base_url:
             return ""
         token = str(row.get("confirm_token") or "")
+        # 历史版本待发送提醒存的是 16 位长码，发送前换成 5 位短码；已发出的旧链接保持有效
+        if token and len(token) > 8 and row.get("status") == "pending":
+            token = ""
         if not token:
             import secrets
 
-            token = secrets.token_urlsafe(12)
+            alphabet = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+            token = ""
+            for _ in range(30):
+                candidate = "".join(secrets.choice(alphabet) for _ in range(5))
+                if not self.store.get_by_confirm_token(candidate):
+                    token = candidate
+                    break
+            if not token:
+                token = secrets.token_urlsafe(8)[:8]
             self.store.set_confirm_token(int(row["id"]), token)
             row["confirm_token"] = token
         return f"{self.cfg.h5_base_url}/c/{token}"
@@ -1002,14 +1032,26 @@ class Hub:
             rid = int(row["id"])
             due_dt = datetime.fromtimestamp(int(row["due_at"]), self.tz)
             creator_name = await self.user_name(row["creator"])
-            content = (
-                f"⏰ 定时提醒\n{row['content']}\n\n"
-                f"—— 来自 {creator_name} · 原定 {due_dt.strftime('%m-%d %H:%M')}"
-            )
-            if row["target_userid"] != "@all":
+            due_text = due_dt.strftime("%m-%d %H:%M")
+            is_all = row["target_userid"] == "@all"
+            title = "📢 定时通报" if is_all else "⏰ 定时提醒"
+            meta = f"👤 来自 {creator_name} · 原定 {due_text}"
+            content = format_card(title, row["content"], meta)
+            if not is_all:
                 link = self._confirm_link(row)
                 if link:
-                    content += f"\n\n👉 完成后请点：{link}"
+                    content = "\n".join(
+                        [
+                            title,
+                            RULE,
+                            row["content"],
+                            "",
+                            meta,
+                            RULE,
+                            "✅ 完成后请点下方链接确认",
+                            link,
+                        ]
+                    )
             try:
                 await self.app.send_text(row["target_userid"], content)
             except Exception as exc:  # noqa: BLE001
@@ -1037,14 +1079,11 @@ class Hub:
 
             if self.cfg.notify_creator and row["creator"] != row["target_userid"]:
                 try:
-                    await self.ws.send_message(
-                        row["creator"],
-                        {
-                            "chat_type": 1,
-                            "msgtype": "markdown",
-                            "markdown": {"content": f"✅ 已提醒 **{row['target_name']}**：{row['content']}"},
-                        },
+                    notice = format_card(
+                        "✅ 提醒已送达",
+                        f"收件人：{row['target_name']}\n事项：{row['content']}\n原定：{due_text}",
                     )
+                    await self.app.send_text(row["creator"], notice)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("通知创建者失败：%s", exc)
 
@@ -1054,9 +1093,12 @@ class Hub:
         for row in self.store.unconfirmed_for_nag(nag_before):
             rid = int(row["id"])
             link = self._confirm_link(row)
-            text = f"⏰ 还没确认：{row['content']}"
             if link:
-                text += f"\n\n完成后请点：{link}"
+                text = "\n".join(
+                    ["⏰ 提醒还没确认", RULE, row["content"], "", "✅ 完成后请点下方链接确认", link]
+                )
+            else:
+                text = format_card("⏰ 提醒还没确认", row["content"], "发「稍后 10分钟」可再次提醒")
             try:
                 await self.app.send_text(row["target_userid"], text)
                 self.store.mark_nagged(rid, now_ts)
@@ -1069,10 +1111,13 @@ class Hub:
         for row in self.store.unconfirmed_for_escalate(esc_before):
             rid = int(row["id"])
             try:
+                body = (
+                    f"你给 {row['target_name']} 的提醒「{row['content']}」\n"
+                    f"已超过 {self.cfg.confirm_escalate_minutes} 分钟仍未确认"
+                )
                 await self.app.send_text(
                     row["creator"],
-                    f"⚠️ 提醒未确认\n你给 {row['target_name']} 的提醒「{row['content']}」"
-                    f"超过 {self.cfg.confirm_escalate_minutes} 分钟仍未确认。",
+                    format_card("⚠️ 提醒未确认", body, f"🕘 {self.now().strftime('%m-%d %H:%M')} · 小云助手"),
                 )
                 self.store.mark_escalated(rid, now_ts)
                 self.store.add_log("system", "reminder_escalated", f"#{rid} → 通知创建者 {row['creator']}")
@@ -1080,3 +1125,36 @@ class Hub:
             except Exception as exc:  # noqa: BLE001
                 self.store.mark_escalated(rid, now_ts)
                 log.warning("通知创建者失败 #%s：%s", rid, exc)
+
+    async def process_anniversaries(self) -> None:
+        """纪念日当天按各自设置的推送时间向全员发送一次提醒。"""
+        now = self.now()
+        today = now.date()
+        today_s = today.isoformat()
+        hm = now.strftime("%H:%M")
+        now_ts = int(now.timestamp())
+        for row in self.store.list_anniversaries():
+            if not row.get("remind_enabled", 1):
+                continue
+            payload = anniversary_payload(row, today)
+            if not payload or not payload["is_today"]:
+                continue
+            remind_time = str(row.get("remind_time") or "09:00")
+            if hm < remind_time:
+                continue
+            if str(row.get("last_notified") or "") == today_s:
+                continue
+            aid = int(row["id"])
+            if self._anniv_retry.get(aid, 0) > now_ts:
+                continue
+            try:
+                text = anniversary_message(row, today)
+                await self.app.send_text("@all", text)
+            except Exception as exc:  # noqa: BLE001
+                self._anniv_retry[aid] = now_ts + 600
+                log.warning("纪念日 #%s 推送失败，10 分钟后重试：%s", aid, exc)
+                continue
+            self._anniv_retry.pop(aid, None)
+            self.store.mark_anniversary_notified(aid, today_s)
+            self.store.add_log("system", "anniversary_sent", f"#{aid} {row['title']} · {today_s}")
+            log.info("纪念日 #%s「%s」已推送（%s）", aid, row["title"], today_s)

@@ -15,6 +15,13 @@ from typing import Any
 
 from aiohttp import web
 
+from .anniversaries import (
+    KIND_LABELS,
+    anniversary_occurrence,
+    anniversary_payload,
+    lunar_to_solar_strict,
+    solar_to_lunar,
+)
 from .config import Config
 from .pins import gen_pin, hash_pin, verify_pin
 from .service import REPEAT_LABELS, REPEAT_VALUES, Hub, next_due
@@ -50,6 +57,7 @@ ACTION_LABELS = {
     "template_delete": "删除模板",
     "anniversary_add": "添加纪念日",
     "anniversary_delete": "删除纪念日",
+    "anniversary_sent": "纪念日提醒",
     "pin_reset": "重置登录码",
     "pin_change": "修改登录码",
     "weather_update": "天气设置",
@@ -741,6 +749,9 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         name_map = {u["userid"]: u["name"] for u in users}
 
         days: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        def _bucket(key: str) -> dict[str, list[dict[str, Any]]]:
+            return days.setdefault(key, {"reminders": [], "todos": [], "anniversaries": []})
+
         for r in hub.store.list_active(None if show_all else user["userid"], limit=500):
             due_dt = datetime.fromtimestamp(int(r["due_at"]), hub.tz)
             repeat = r["repeat"] or ""
@@ -763,7 +774,7 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
                 occurrences.append(due_dt)
             for occ in occurrences:
                 key = occ.strftime("%Y-%m-%d")
-                days.setdefault(key, {"reminders": [], "todos": []})["reminders"].append(
+                _bucket(key)["reminders"].append(
                     {
                         "id": int(r["id"]),
                         "time": occ.strftime("%H:%M"),
@@ -779,12 +790,35 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         for t in hub.store.list_todos(include_done=True):
             due_date = t["due_date"] or ""
             if due_date.startswith(month):
-                days.setdefault(due_date, {"reminders": [], "todos": []})["todos"].append(
+                _bucket(due_date)["todos"].append(
                     {
                         "id": int(t["id"]),
                         "title": t["title"],
                         "done": bool(t["done"]),
                         "assignee_name": t["assignee_name"],
+                    }
+                )
+        # 纪念日（公历/农历）按天匹配，加入对应日期
+        days_in_month = (end.date() - start.date()).days
+        anniversaries = hub.store.list_anniversaries()
+        for offset in range(days_in_month):
+            day = start.date() + timedelta(days=offset)
+            for row in anniversaries:
+                occ, _years = anniversary_occurrence(row, day)
+                if occ != day:
+                    continue
+                item = anniversary_payload(row, day, name_map)
+                if not item:
+                    continue
+                _bucket(day.isoformat())["anniversaries"].append(
+                    {
+                        "id": item["id"],
+                        "title": item["title"],
+                        "kind": item["kind"],
+                        "kind_label": item["kind_label"],
+                        "occasion_text": item["occasion_text"],
+                        "calendar_type": item["calendar_type"],
+                        "lunar_text": item["lunar_text"],
                     }
                 )
         return web.json_response({"ok": True, "month": month, "scope": "all" if show_all else "mine", "days": days})
@@ -823,49 +857,10 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
 
     # ---------- 纪念日 ----------
 
-    ANNIV_KINDS = {"anniversary": "纪念日", "birthday": "生日", "other": "其他"}
+    ANNIV_KINDS = KIND_LABELS
 
     def _anniversary_payload(row: dict[str, Any], today: date, name_map: dict[str, str]) -> dict[str, Any] | None:
-        try:
-            orig = date.fromisoformat(str(row.get("date", "")))
-        except ValueError:
-            return None
-
-        def occurrence(year: int) -> date:
-            try:
-                return orig.replace(year=year)
-            except ValueError:  # 2 月 29 日在平年按 2 月 28 日过
-                return date(year, 2, 28)
-
-        occ = occurrence(today.year)
-        if occ < today:
-            occ = occurrence(today.year + 1)
-        days = (occ - today).days
-        years = occ.year - orig.year
-        kind = row.get("kind") if row.get("kind") in ANNIV_KINDS else "anniversary"
-        if kind == "birthday":
-            when = f"{years} 岁生日" if years > 0 else "生日"
-        elif kind == "anniversary":
-            when = f"{years} 周年" if years > 0 else "纪念日"
-        else:
-            when = f"{years} 周年" if years > 0 else ""
-        if days == 0:
-            when = ("今天 · " + when) if when else "就是今天"
-        return {
-            "id": int(row["id"]),
-            "title": row["title"],
-            "date": row["date"],
-            "kind": kind,
-            "kind_label": ANNIV_KINDS[kind],
-            "note": row.get("note", ""),
-            "creator": row.get("creator", ""),
-            "creator_name": name_map.get(row.get("creator", ""), row.get("creator", "")),
-            "days_until": days,
-            "next_date": occ.isoformat(),
-            "years": years,
-            "is_today": days == 0,
-            "when_text": when,
-        }
+        return anniversary_payload(row, today, name_map)
 
     async def list_anniversaries(request: web.Request) -> web.Response:
         user, error = await _auth(request)
@@ -896,28 +891,108 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         date_str = str(data.get("date", "")).strip()
         kind = str(data.get("kind", "anniversary") or "anniversary").strip()
         note = str(data.get("note", "")).strip()
+        calendar_type = str(data.get("calendar_type", "solar") or "solar").strip().lower()
+        if calendar_type not in ("solar", "lunar"):
+            calendar_type = "solar"
+        remind_time = hub._norm_hhmm(str(data.get("remind_time", "09:00") or "09:00"))
+        if not remind_time:
+            return _err("推送时间格式应为 HH:MM，例如 09:00")
+        raw_enabled = data.get("remind_enabled", True)
+        if isinstance(raw_enabled, str):
+            remind_enabled = raw_enabled.strip().lower() not in ("", "0", "false", "off", "no")
+        else:
+            remind_enabled = bool(raw_enabled)
         if not title:
             return _err("请填写纪念日名称")
         if len(title) > 50:
             return _err("名称太长（最多 50 字）")
-        try:
-            parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
-        except ValueError:
-            return _err("日期格式应为 YYYY-MM-DD")
-        if parsed.strftime("%Y-%m-%d") != date_str:
-            return _err("日期无效")
         if kind not in ANNIV_KINDS:
             kind = "anniversary"
         if len(note) > 100:
             return _err("备注太长（最多 100 字）")
+        lunar_year = lunar_month = lunar_day = None
+        is_leap = False
+        if calendar_type == "lunar":
+            raw_lm = data.get("lunar_month")
+            raw_ld = data.get("lunar_day")
+            raw_ly = data.get("lunar_year")
+            if raw_lm not in (None, "") and raw_ld not in (None, ""):
+                try:
+                    lm = int(raw_lm)
+                    ld = int(raw_ld)
+                except (TypeError, ValueError):
+                    return _err("农历月/日格式不正确")
+                if raw_ly in (None, ""):
+                    return _err("请填写起始年份（用于计算年龄/周年）")
+                try:
+                    ly = int(raw_ly)
+                except (TypeError, ValueError):
+                    return _err("起始年份格式不正确")
+                if not (1900 <= ly <= 2099):
+                    return _err("起始年份需在 1900–2099 之间")
+                if not (1 <= lm <= 12) or not (1 <= ld <= 30):
+                    return _err("农历月需为 1–12，农历日需为 1–30")
+                raw_leap = data.get("is_leap", False)
+                if isinstance(raw_leap, str):
+                    leap = raw_leap.strip().lower() not in ("", "0", "false", "off", "no")
+                else:
+                    leap = bool(raw_leap)
+                conv = lunar_to_solar_strict(ly, lm, ld, leap)
+                if conv is None:
+                    if leap and lunar_to_solar_strict(ly, lm, 1, True) is None:
+                        return _err(f"{ly} 年没有这个闰月，请把「是否闰月」改为「否」")
+                    # 农历三十遇小月（29 天）按廿九处理
+                    conv = lunar_to_solar_strict(ly, lm, 29, leap)
+                    if conv is None:
+                        return _err("农历日期无效，请检查农历月/日")
+                date_str = conv.isoformat()
+                lunar_year, lunar_month, lunar_day, is_leap = ly, lm, ld, leap
+            else:
+                # 兼容只传公历 date 的调用：按公历日期换算农历月日
+                try:
+                    parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
+                except ValueError:
+                    return _err("请填写农历日期或公历日期")
+                if parsed.strftime("%Y-%m-%d") != date_str:
+                    return _err("日期无效")
+                info = solar_to_lunar(parsed)
+                if not info:
+                    return _err("农历仅支持 1900–2099 年之间的日期")
+                lunar_year, lunar_month, lunar_day, is_leap = (
+                    info["year"], info["month"], info["day"], info["is_leap"],
+                )
+        else:
+            try:
+                parsed = datetime.strptime(date_str, "%Y-%m-%d").date()
+            except ValueError:
+                return _err("日期格式应为 YYYY-MM-DD")
+            if parsed.strftime("%Y-%m-%d") != date_str:
+                return _err("日期无效")
         anniv_id = hub.store.add_anniversary(
-            creator=user["userid"], title=title, date=date_str, kind=kind, note=note
+            creator=user["userid"], title=title, date=date_str, kind=kind, note=note,
+            calendar_type=calendar_type, lunar_year=lunar_year, lunar_month=lunar_month,
+            lunar_day=lunar_day, is_leap=is_leap, remind_time=remind_time,
+            remind_enabled=remind_enabled,
         )
-        hub.store.add_log(user["userid"], "anniversary_add", f"#{anniv_id} {title} · {date_str}")
+        type_label = "农历" if calendar_type == "lunar" else "公历"
+        date_label = f"农历{lunar_month}月{lunar_day}日" if calendar_type == "lunar" else date_str
+        hub.store.add_log(
+            user["userid"], "anniversary_add",
+            f"#{anniv_id} {title} · {date_label} · {type_label} · 当天 {remind_time if remind_enabled else '不推送'}",
+        )
         row = hub.store.get_anniversary(anniv_id)
         users = await _synced_users()
         name_map = {u["userid"]: u["name"] for u in users}
-        payload = _anniversary_payload(row, hub.now().date(), name_map) if row else None
+        now = hub.now()
+        payload = _anniversary_payload(row, now.date(), name_map) if row else None
+        # 新建时若今天就是纪念日且已过今天的推送时间，今天不再补推，避免刚添加就打扰全家
+        if (
+            row and payload and payload["is_today"] and remind_enabled
+            and now.strftime("%H:%M") >= remind_time
+        ):
+            hub.store.mark_anniversary_notified(anniv_id, now.date().isoformat())
+            row = hub.store.get_anniversary(anniv_id)
+            payload = _anniversary_payload(row, now.date(), name_map) if row else None
         return web.json_response({"ok": True, "anniversary": payload})
 
     async def delete_anniversary(request: web.Request) -> web.Response:

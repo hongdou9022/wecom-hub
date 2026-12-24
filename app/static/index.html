@@ -181,6 +181,7 @@
   .badge.green { background: #dcfce7; color: #166534; }
   .badge.gray { background: #f1f2f6; color: #6b7280; }
   .badge.red { background: #fee2e2; color: #991b1b; }
+  .badge.pink { background: #fce7f3; color: #be185d; }
   .empty { color: var(--muted); font-size: 13.5px; text-align: center; padding: 16px 0; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
   .userrow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--border); gap: 8px; }
@@ -217,11 +218,13 @@
   .dots { display: flex; gap: 2px; height: 5px; margin-top: 1px; }
   .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--primary); }
   .dot.orange { background: var(--orange); }
+  .dot.pink { background: #ec4899; }
   .day.selected .dot { background: #fff; }
   .ev { display: flex; gap: 9px; padding: 9px 0; border-bottom: 1px dashed var(--border); align-items: flex-start; }
   .ev:last-child { border-bottom: none; }
   .ev-bar { width: 3px; align-self: stretch; border-radius: 4px; background: var(--primary); flex: none; margin-top: 2px; }
   .ev-bar.orange { background: var(--orange); }
+  .ev-bar.pink { background: #ec4899; }
   .ev-bar.gray { background: #9aa1b3; }
   .ev-main { flex: 1; min-width: 0; }
   .ev-title { font-size: 14px; font-weight: 600; word-break: break-word; }
@@ -244,6 +247,16 @@
     font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s ease; max-width: 88vw; text-align: center; z-index: 99;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .modal-mask { position: fixed; inset: 0; background: rgba(20, 24, 40, .46); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .modal { width: 100%; max-width: 340px; background: #fff; border-radius: 20px; padding: 20px 18px 16px; box-shadow: 0 16px 48px rgba(20,24,40,.22); }
+  .modal h3 { margin: 0 0 8px; font-size: 16px; text-align: center; }
+  .modal-msg { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #5b6175; text-align: center; word-break: break-word; }
+  .modal-input { margin: 0 0 14px; text-align: center; font-size: 16px; }
+  .modal-actions { display: flex; gap: 8px; }
+  .modal-actions button { flex: 1; margin: 0; border-radius: 12px; padding: 11px 8px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .modal-btn.cancel { border: 1px solid var(--border); background: #fff; color: var(--text); }
+  .modal-btn.ok { border: none; background: var(--primary); color: #fff; font-weight: 600; }
+  .modal-btn.danger { border: none; background: var(--danger); color: #fff; font-weight: 600; }
   .quick-todo-form { display: flex; gap: 8px; margin-bottom: 10px; }
   .quick-todo-form input { margin-top: 0; }
   .quick-todo-form button { flex: none; margin-top: 0; width: auto; padding: 0 16px; }
@@ -437,7 +450,7 @@
             <input id="todoDue" type="date">
           </label>
         </div>
-        <p class="hint">待办全家共享，所有人可见；机器人也能用 `待办 买菜`、`完成 1` 操作。</p>
+        <p class="hint">待办全家共享，所有人可见；机器人也能用「待办 买菜」「完成 1」操作。</p>
       </div>
       <div class="card">
         <div class="sec-head" style="margin-top:0;">
@@ -484,9 +497,6 @@
           <input id="annivTitle" type="text" maxlength="50" placeholder="例如：结婚纪念日 / 妈妈生日">
         </label>
         <div class="two-col">
-          <label class="field">日期
-            <input id="annivDate" type="date">
-          </label>
           <label class="field">类型
             <select id="annivKind">
               <option value="anniversary">纪念日</option>
@@ -494,10 +504,63 @@
               <option value="other">其他</option>
             </select>
           </label>
+          <label class="field">日期类型
+            <select id="annivCalType">
+              <option value="solar">公历（每年）</option>
+              <option value="lunar">农历（每年）</option>
+            </select>
+          </label>
         </div>
+        <div id="annivSolarWrap">
+          <label class="field">日期（公历）
+            <input id="annivDate" type="date">
+          </label>
+        </div>
+        <div id="annivLunarWrap" class="hidden">
+          <div class="two-col">
+            <label class="field">起始年份（公历）
+              <input id="annivLunarYear" type="number" min="1900" max="2099" inputmode="numeric" placeholder="如 1990">
+            </label>
+            <label class="field">农历月
+              <select id="annivLunarMonth">
+                <option value="1">正月</option><option value="2">二月</option><option value="3">三月</option>
+                <option value="4">四月</option><option value="5">五月</option><option value="6">六月</option>
+                <option value="7">七月</option><option value="8">八月</option><option value="9">九月</option>
+                <option value="10">十月</option><option value="11">冬月</option><option value="12">腊月</option>
+              </select>
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">农历日
+              <select id="annivLunarDay">
+                <option value="1">初一</option><option value="2">初二</option><option value="3">初三</option>
+                <option value="4">初四</option><option value="5">初五</option><option value="6">初六</option>
+                <option value="7">初七</option><option value="8">初八</option><option value="9">初九</option>
+                <option value="10">初十</option><option value="11">十一</option><option value="12">十二</option>
+                <option value="13">十三</option><option value="14">十四</option><option value="15">十五</option>
+                <option value="16">十六</option><option value="17">十七</option><option value="18">十八</option>
+                <option value="19">十九</option><option value="20">二十</option><option value="21">廿一</option>
+                <option value="22">廿二</option><option value="23">廿三</option><option value="24">廿四</option>
+                <option value="25">廿五</option><option value="26">廿六</option><option value="27">廿七</option>
+                <option value="28">廿八</option><option value="29">廿九</option><option value="30">三十</option>
+              </select>
+            </label>
+            <label class="field">是否闰月
+              <select id="annivLunarLeap">
+                <option value="0">否（平月）</option>
+                <option value="1">是（闰月）</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <label class="field">当天推送时间
+          <input id="annivTime" type="time" value="09:00">
+        </label>
+        <label class="check" style="margin: 2px 0 10px;"><input id="annivRemind" type="checkbox" checked> 当天按时向全员推送提醒</label>
         <label class="field">备注（可选）
           <input id="annivNote" type="text" maxlength="100" placeholder="比如：一起吃饭 / 记得准备礼物">
         </label>
+        <p class="hint">选「农历」可直接选农历月/日（闰月可选），填出生或开始年份用于计算岁数/周年；纪念日当天按上面的时间推送，并显示在「日历」里。</p>
         <button id="annivAdd" class="primary">添加纪念日</button>
       </div>
       <div class="card">
@@ -567,6 +630,17 @@
     <button class="cancel" id="snoozeCancel">取消</button>
   </div>
 </div>
+<div id="modalMask" class="modal-mask hidden" role="presentation">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle">请确认</h3>
+    <p id="modalMsg" class="modal-msg"></p>
+    <input id="modalInput" class="modal-input hidden" type="text" autocomplete="off">
+    <div class="modal-actions">
+      <button type="button" id="modalCancel" class="modal-btn cancel">取消</button>
+      <button type="button" id="modalOk" class="modal-btn ok">确定</button>
+    </div>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -607,6 +681,82 @@
     t.classList.add('show');
     clearTimeout(t._timer);
     t._timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  }
+
+  // ---------- 自研弹窗（替代浏览器原生 confirm / prompt） ----------
+  var modalResolve = null;
+  var modalMode = 'confirm';
+
+  function closeModal(value) {
+    if (!modalResolve) return;
+    var resolve = modalResolve;
+    modalResolve = null;
+    show($('modalMask'), false);
+    resolve(value);
+  }
+
+  function openModal(opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      modalResolve = resolve;
+      modalMode = opts.mode || 'confirm';
+      $('modalTitle').textContent = opts.title || '请确认';
+      $('modalMsg').textContent = opts.message || '';
+      show($('modalMsg'), !!opts.message);
+      $('modalCancel').textContent = opts.cancelText || '取消';
+      var ok = $('modalOk');
+      ok.textContent = opts.okText || '确定';
+      ok.className = 'modal-btn ' + (opts.danger ? 'danger' : 'ok');
+      var input = $('modalInput');
+      if (modalMode === 'prompt') {
+        input.value = opts.value || '';
+        input.placeholder = opts.placeholder || '';
+        input.maxLength = opts.maxlength || 100;
+        if (opts.inputmode) input.setAttribute('inputmode', opts.inputmode); else input.removeAttribute('inputmode');
+        show(input, true);
+      } else {
+        input.value = '';
+        show(input, false);
+      }
+      show($('modalMask'), true);
+      setTimeout(function () {
+        if (modalMode === 'prompt') { input.focus(); input.select(); }
+        else { ok.focus(); }
+      }, 40);
+    });
+  }
+
+  function uiConfirm(message, opts) {
+    opts = opts || {};
+    return openModal({
+      mode: 'confirm',
+      title: opts.title || '请确认',
+      message: message,
+      okText: opts.okText || '确定',
+      cancelText: opts.cancelText || '取消',
+      danger: !!opts.danger
+    }).then(function (value) { return value === true; });
+  }
+
+  function uiPrompt(message, opts) {
+    opts = opts || {};
+    return openModal({
+      mode: 'prompt',
+      title: opts.title || '请输入',
+      message: message,
+      okText: opts.okText || '确定',
+      cancelText: opts.cancelText || '取消',
+      value: opts.value || '',
+      placeholder: opts.placeholder || '',
+      maxlength: opts.maxlength || 100,
+      inputmode: opts.inputmode || ''
+    });
+  }
+
+  function confirmModal() {
+    if (!modalResolve) return;
+    if (modalMode === 'prompt') closeModal($('modalInput').value);
+    else closeModal(true);
   }
   function pad(n) { return String(n).padStart(2, '0'); }
   function toLocalInput(d) {
@@ -897,10 +1047,12 @@
       return;
     }
     if (act === 'cancel') {
-      if (!confirm('取消提醒 #' + id + '？')) return;
-      api('/h5/api/reminders/' + id, { method: 'DELETE' })
-        .then(function () { toast('已取消提醒 #' + id); loadList(); loadHistory(); if (state.user.is_admin) loadLogs(); })
-        .catch(function (err) { toast(err.message); });
+      uiConfirm('取消提醒 #' + id + '？', { title: '取消提醒', okText: '取消提醒', danger: true }).then(function (ok) {
+        if (!ok) return;
+        api('/h5/api/reminders/' + id, { method: 'DELETE' })
+          .then(function () { toast('已取消提醒 #' + id); loadList(); loadHistory(); if (state.user.is_admin) loadLogs(); })
+          .catch(function (err) { toast(err.message); });
+      });
     }
   }
 
@@ -992,11 +1144,16 @@
   function saveTemplate() {
     var content = $('rContent').value.trim();
     if (!content) { toast('先把要保存的内容写在「内容」里'); $('rContent').focus(); return; }
-    var title = (prompt('模板名称（最多 30 字）：', '') || '').trim();
-    if (!title) return;
-    api('/h5/api/templates', { method: 'POST', body: JSON.stringify({ title: title, content: content }) })
-      .then(function () { toast('✅ 已存为模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
-      .catch(function (e) { toast(e.message); });
+    uiPrompt('模板名称（最多 30 字）', {
+      title: '存为模板', placeholder: '例如：到家报平安', maxlength: 30, okText: '保存'
+    }).then(function (value) {
+      if (value === null) return;
+      var title = value.trim();
+      if (!title) { toast('模板名称不能为空'); return; }
+      api('/h5/api/templates', { method: 'POST', body: JSON.stringify({ title: title, content: content }) })
+        .then(function () { toast('✅ 已存为模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
+        .catch(function (e) { toast(e.message); });
+    });
   }
 
   // ---------- 待办 ----------
@@ -1043,10 +1200,12 @@
     del.className = 'btn-mini plain';
     del.textContent = '删除';
     del.onclick = function () {
-      if (!confirm('删除待办「' + t.title + '」？')) return;
-      api('/h5/api/todos/' + t.id, { method: 'DELETE' })
-        .then(function () { toast('已删除待办'); loadTodos(); if (state.user.is_admin) loadLogs(); })
-        .catch(function (e) { toast(e.message); });
+      uiConfirm('删除待办「' + t.title + '」？', { title: '删除待办', okText: '删除', danger: true }).then(function (ok) {
+        if (!ok) return;
+        api('/h5/api/todos/' + t.id, { method: 'DELETE' })
+          .then(function () { toast('已删除待办'); loadTodos(); if (state.user.is_admin) loadLogs(); })
+          .catch(function (e) { toast(e.message); });
+      });
     };
     div.appendChild(cb);
     div.appendChild(main);
@@ -1146,7 +1305,9 @@
       if (ev) {
         var hasR = ev.reminders && ev.reminders.length;
         var hasT = ev.todos && ev.todos.length;
-        dots = '<div class="dots">' + (hasR ? '<span class="dot"></span>' : '') + (hasT ? '<span class="dot orange"></span>' : '') + '</div>';
+        var hasA = ev.anniversaries && ev.anniversaries.length;
+        dots = '<div class="dots">' + (hasA ? '<span class="dot pink"></span>' : '') +
+          (hasR ? '<span class="dot"></span>' : '') + (hasT ? '<span class="dot orange"></span>' : '') + '</div>';
       } else {
         dots = '<div class="dots"></div>';
       }
@@ -1169,13 +1330,28 @@
     $('calDayTitle').textContent = parseInt(parts[1], 10) + '月' + parseInt(parts[2], 10) + '日 ' + weekNames[d.getDay()];
     var box = $('calEvents');
     box.innerHTML = '';
-    var ev = state.calDays[day] || { reminders: [], todos: [] };
+    var ev = state.calDays[day] || { reminders: [], todos: [], anniversaries: [] };
     var reminders = (ev.reminders || []).slice().sort(function (a, b) { return a.time.localeCompare(b.time); });
     var todos = ev.todos || [];
-    if (!reminders.length && !todos.length) {
-      box.innerHTML = '<div class="empty">这一天没有提醒或待办</div>';
+    var annivs = ev.anniversaries || [];
+    if (!reminders.length && !todos.length && !annivs.length) {
+      box.innerHTML = '<div class="empty">这一天没有提醒、待办或纪念日</div>';
       return;
     }
+    annivs.forEach(function (a) {
+      var div = document.createElement('div');
+      div.className = 'ev';
+      var icon = a.kind === 'birthday' ? '🎂' : (a.kind === 'anniversary' ? '💞' : '⭐');
+      var occ = a.occasion_text ? ' <span class="muted" style="font-weight:400;">· ' + esc(a.occasion_text) + '</span>' : '';
+      var kindWord = a.kind === 'birthday' ? '生日' : (a.kind === 'anniversary' ? '纪念日' : '其他');
+      var sub = (a.calendar_type === 'lunar' ? (a.lunar_text || '农历') : '公历') + ' · ' + kindWord;
+      div.innerHTML =
+        '<div class="ev-bar pink"></div>' +
+        '<div class="ev-main"><div class="ev-title">' + icon + ' ' + esc(a.title) + occ +
+        ' <span class="badge pink">' + esc(a.kind_label) + '</span></div>' +
+        '<div class="ev-sub">' + esc(sub) + '</div></div>';
+      box.appendChild(div);
+    });
     reminders.forEach(function (r) {
       var div = document.createElement('div');
       div.className = 'ev';
@@ -1334,14 +1510,25 @@
   }
 
   function resetPin(u, custom) {
-    var customPin = '';
     if (custom) {
-      customPin = (prompt('给 ' + u.name + ' 设置自定义登录码（4–8 位数字）：', '') || '').trim();
-      if (!customPin) return;
-      if (!/^\d{4,8}$/.test(customPin)) { toast('登录码需为 4–8 位数字'); return; }
-    } else if (u.has_pin && !confirm('随机重置 ' + u.name + ' 的登录码？旧登录码会立即失效。')) {
-      return;
+      uiPrompt('给 ' + u.name + ' 设置自定义登录码（4–8 位数字）', {
+        title: '自定义登录码', placeholder: '4–8 位数字', maxlength: 8, inputmode: 'numeric', okText: '保存'
+      }).then(function (value) {
+        if (value === null) return;
+        var customPin = value.trim();
+        if (!/^\d{4,8}$/.test(customPin)) { toast('登录码需为 4–8 位数字'); return; }
+        doResetPin(u, customPin);
+      });
+    } else if (u.has_pin) {
+      uiConfirm('随机重置 ' + u.name + ' 的登录码？旧登录码会立即失效。', {
+        title: '重置登录码', okText: '随机重置', danger: true
+      }).then(function (ok) { if (ok) doResetPin(u, ''); });
+    } else {
+      doResetPin(u, '');
     }
+  }
+
+  function doResetPin(u, customPin) {
     api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/pin', {
       method: 'POST',
       body: customPin ? JSON.stringify({ pin: customPin }) : '{}'
@@ -1410,9 +1597,32 @@
       }
       var meta = document.createElement('div');
       meta.className = 'anniv-meta';
-      meta.textContent = '📅 ' + it.date + '（每年 ' + it.next_date.slice(5) + '）· ' + it.creator_name;
+      var metaBits = [];
+      if (it.calendar_type === 'lunar') {
+        metaBits.push('🌙 ' + (it.lunar_text || '农历'));
+        if (it.lunar_year) metaBits.push(it.lunar_year + ' 年');
+        metaBits.push('下次 ' + it.next_date);
+      } else {
+        metaBits.push('📅 ' + it.date);
+        metaBits.push('下次 ' + it.next_date);
+      }
+      metaBits.push(it.creator_name);
+      meta.textContent = metaBits.join(' · ');
+      var remind = document.createElement('div');
+      remind.className = 'anniv-meta';
+      remind.textContent = it.remind_enabled
+        ? '🔔 当天 ' + it.remind_time + ' 向全员推送'
+        : '🔕 当天不推送';
+      if (it.calendar_type === 'lunar') {
+        var lunarTag = document.createElement('span');
+        lunarTag.className = 'badge pink';
+        lunarTag.textContent = '农历';
+        lunarTag.style.marginLeft = '5px';
+        title.appendChild(lunarTag);
+      }
       main.appendChild(title);
       main.appendChild(meta);
+      main.appendChild(remind);
       if (it.note) {
         var note = document.createElement('div');
         note.className = 'anniv-note';
@@ -1426,10 +1636,12 @@
         del.className = 'btn-mini plain';
         del.textContent = '删除';
         del.onclick = function () {
-          if (!confirm('删除纪念日「' + it.title + '」？')) return;
-          api('/h5/api/anniversaries/' + it.id, { method: 'DELETE' })
-            .then(function () { toast('已删除纪念日'); loadAnniversaries(); if (state.user.is_admin) loadLogs(); })
-            .catch(function (e) { toast(e.message); });
+          uiConfirm('删除纪念日「' + it.title + '」？', { title: '删除纪念日', okText: '删除', danger: true }).then(function (ok) {
+            if (!ok) return;
+            api('/h5/api/anniversaries/' + it.id, { method: 'DELETE' })
+              .then(function () { toast('已删除纪念日'); loadAnniversaries(); if (state.user.is_admin) loadLogs(); })
+              .catch(function (e) { toast(e.message); });
+          });
         };
         row.appendChild(del);
       }
@@ -1437,23 +1649,57 @@
     });
   }
 
+  function toggleAnnivCalType() {
+    var lunar = $('annivCalType').value === 'lunar';
+    show($('annivSolarWrap'), !lunar);
+    show($('annivLunarWrap'), lunar);
+  }
+
   function addAnniversary() {
     var title = $('annivTitle').value.trim();
-    var date = $('annivDate').value;
     var kind = $('annivKind').value;
+    var calType = $('annivCalType').value;
+    var remindTime = $('annivTime').value || '09:00';
+    var remindEnabled = $('annivRemind').checked;
     var note = $('annivNote').value.trim();
     if (!title) { toast('请填写纪念日名称'); $('annivTitle').focus(); return; }
-    if (!date) { toast('请选择日期'); $('annivDate').focus(); return; }
+    if (!/^\d{2}:\d{2}$/.test(remindTime)) { toast('请选择推送时间'); $('annivTime').focus(); return; }
+    var body = {
+      title: title, kind: kind, note: note, calendar_type: calType,
+      remind_time: remindTime, remind_enabled: remindEnabled
+    };
+    if (calType === 'lunar') {
+      var ly = $('annivLunarYear').value.trim();
+      if (!/^(19|20)\d{2}$/.test(ly) || parseInt(ly, 10) < 1900 || parseInt(ly, 10) > 2099) {
+        toast('请填写 1900–2099 的起始年份'); $('annivLunarYear').focus(); return;
+      }
+      body.lunar_year = parseInt(ly, 10);
+      body.lunar_month = parseInt($('annivLunarMonth').value, 10);
+      body.lunar_day = parseInt($('annivLunarDay').value, 10);
+      body.is_leap = $('annivLunarLeap').value === '1';
+    } else {
+      var date = $('annivDate').value;
+      if (!date) { toast('请选择日期'); $('annivDate').focus(); return; }
+      body.date = date;
+    }
     $('annivAdd').disabled = true;
     api('/h5/api/anniversaries', {
       method: 'POST',
-      body: JSON.stringify({ title: title, date: date, kind: kind, note: note })
+      body: JSON.stringify(body)
     }).then(function () {
       $('annivAdd').disabled = false;
       $('annivTitle').value = '';
       $('annivDate').value = '';
+      $('annivLunarYear').value = '';
+      $('annivLunarMonth').value = '1';
+      $('annivLunarDay').value = '1';
+      $('annivLunarLeap').value = '0';
       $('annivNote').value = '';
       $('annivKind').value = 'anniversary';
+      $('annivCalType').value = 'solar';
+      $('annivTime').value = '09:00';
+      $('annivRemind').checked = true;
+      toggleAnnivCalType();
       toast('✅ 已添加纪念日');
       loadAnniversaries();
       if (state.user.is_admin) loadLogs();
@@ -1673,10 +1919,12 @@
     if (!btn) return;
     var id = parseInt(btn.dataset.tplDel, 10);
     var t = state.templates.find(function (x) { return x.id === id; });
-    if (!confirm('删除模板「' + (t ? t.title : id) + '」？')) return;
-    api('/h5/api/templates/' + id, { method: 'DELETE' })
-      .then(function () { toast('已删除模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
-      .catch(function (err) { toast(err.message); });
+    uiConfirm('删除模板「' + (t ? t.title : id) + '」？', { title: '删除模板', okText: '删除', danger: true }).then(function (ok) {
+      if (!ok) return;
+      api('/h5/api/templates/' + id, { method: 'DELETE' })
+        .then(function () { toast('已删除模板'); loadTemplates(); if (state.user.is_admin) loadLogs(); })
+        .catch(function (err) { toast(err.message); });
+    });
   });
 
   $('reminderList').addEventListener('click', handleReminderAction);
@@ -1689,6 +1937,24 @@
     if (opt) chooseSnooze(opt.dataset.min);
   });
   $('snoozeCancel').addEventListener('click', function () { show($('snoozeMask'), false); });
+
+  $('modalMask').addEventListener('click', function (e) {
+    if (e.target === $('modalMask')) closeModal(modalMode === 'prompt' ? null : false);
+  });
+  $('modalCancel').addEventListener('click', function () {
+    closeModal(modalMode === 'prompt' ? null : false);
+  });
+  $('modalOk').addEventListener('click', confirmModal);
+  $('modalInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); confirmModal(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if ($('modalMask').classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeModal(modalMode === 'prompt' ? null : false);
+    }
+  });
 
   $('todoForm').addEventListener('submit', function (e) { e.preventDefault(); addTodo(); });
   document.querySelectorAll('#mainTabs .tab').forEach(function (b) {
@@ -1706,6 +1972,7 @@
   $('calAll').addEventListener('change', function () { state.calAll = this.checked; loadCalendar(); });
 
   $('annivAdd').addEventListener('click', addAnniversary);
+  $('annivCalType').addEventListener('change', toggleAnnivCalType);
 
   document.querySelectorAll('#historySeg > div').forEach(function (el) {
     el.addEventListener('click', function () { switchHistoryTab(el.dataset.htab); });

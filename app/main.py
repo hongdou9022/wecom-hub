@@ -13,7 +13,7 @@ from aiohttp import web
 
 from .config import Config, load_config
 from .h5 import register_h5_routes
-from .service import HELP_TEXT, Hub
+from .service import HELP_TEXT, Hub, format_card
 from .store import Store
 from .wecom_app import WeComApp
 
@@ -80,7 +80,7 @@ def build_http_app(cfg: Config, store: Store, app_client: WeComApp, ws: WSClient
         if not content:
             return web.json_response({"ok": False, "error": "缺少 content"}, status=400)
         try:
-            msgids = await app_client.send_text("@all", f"📢 全员通报\n{content}")
+            msgids = await app_client.send_text("@all", format_card("📢 全员通报", content))
         except Exception as exc:  # noqa: BLE001
             log.exception("HTTP 全员通报失败")
             return web.json_response({"ok": False, "error": str(exc)}, status=502)
