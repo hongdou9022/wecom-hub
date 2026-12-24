@@ -92,13 +92,15 @@ docker compose up -d
 
 - `/`：手机端单页（发提醒 / 全员通知 / 待提醒与历史 / 成员管理），无外部 CDN 依赖
 - **独立账号**：下拉选「我是谁」+ 输入个人登录码（4–8 位数字）。登录码用 PBKDF2-SHA256 加盐哈希存 `h5_users` 表；连续输错 5 次锁定 15 分钟
-- **管理员**：`ADMIN_USERIDS` 中的成员登录后可见「成员」页签，可给任意成员生成/重置 6 位登录码（只展示一次）；待提醒页可勾选「查看全部成员」
+- **自己改码**：登录后点右上角「改登录码」，输入原登录码 + 新登录码即可改成自己好记的 4–8 位数字
+- **管理员**：`ADMIN_USERIDS` 中的成员登录后可见「成员」页签，可随机生成 6 位登录码，也可**自定义**任意成员的登录码（只展示一次）；待提醒页可勾选「查看全部成员」
 - `/h5/api/members`：成员下拉（姓名 + userid）
 - `POST /h5/api/login`：`{userid, pin}` → 写入 HttpOnly 签名 Cookie（30 天，`SameSite=Lax`，HTTPS 下 `Secure`）
 - `GET /h5/api/reminders[?all=1]`（`all=1` 仅管理员生效）、`POST /h5/api/reminders`（`{target_userid, due:"2026-12-25T09:00", content, repeat:"daily|weekly|monthly|workdays|"}`，`target_userid` 可为 `@all`）、`DELETE /h5/api/reminders/{id}`
 - `GET /h5/api/history[?all=1]`：最近已发送 / 已取消记录
 - `POST /h5/api/broadcast`：全员通报（带发送人姓名，权限与机器人一致）
-- `GET /h5/api/admin/users`、`POST /h5/api/admin/users/{userid}/pin`：管理员查看成员登录码状态、生成/重置登录码（仅管理员）
+- `GET /h5/api/admin/users`、`POST /h5/api/admin/users/{userid}/pin`：管理员查看成员登录码状态、随机生成或自定义登录码（`{pin:"1234"}` 自定义，`{}` 随机；仅管理员）
+- `POST /h5/api/me/pin`：修改自己的登录码（`{old_pin, new_pin}`，需已登录）
 
 > 注：H5 页面放在未备案域名上，在微信内置浏览器里也能正常打开（只是不能作为小程序 request 合法域名）。
 > 企业微信侧使用长连接，不需要回调 URL；`qywx.862863.xyz` 可反代到同一面板，作为企业微信内打开的应用主页。

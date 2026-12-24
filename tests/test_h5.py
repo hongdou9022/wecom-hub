@@ -127,19 +127,59 @@ def test_h5_pin_login_flow(tmp_path):
             assert r.status == 401
             use(admin_token)
 
-            # 管理员给 b 重置登录码
+            # 管理员给 b 重置登录码（随机）
             r = await client.post("/h5/api/admin/users/b/pin", json={})
             assert r.status == 200
             b_pin = (await r.json())["pin"]
             assert len(b_pin) == 6 and b_pin.isdigit()
 
+            # 管理员自定义登录码：非法格式拒绝
+            r = await client.post("/h5/api/admin/users/b/pin", json={"pin": "12ab"})
+            assert r.status == 400
+            r = await client.post("/h5/api/admin/users/b/pin", json={"pin": "246810"})
+            assert r.status == 200
+            assert (await r.json())["pin"] == "246810"
+
             # 普通成员不能访问管理员接口
             r = await client.post("/h5/api/login", json={"userid": "b", "pin": b_pin})
+            assert r.status == 401
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "246810"})
             assert r.status == 200
             b_token = r.cookies["wecom_hub_session"].value
             use(b_token)
             r = await client.get("/h5/api/admin/users")
             assert r.status == 403
+
+            # 成员自己改登录码：未登录拒绝、原码错拒绝、格式错拒绝、成功
+            client.session.cookie_jar.clear()
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "246810", "new_pin": "8899"})
+            assert r.status == 401
+            use(b_token)
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "246810", "new_pin": "8899"})
+            assert r.status == 200
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "246810"})
+            assert r.status == 401
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "8899"})
+            assert r.status == 200
+            b_token = r.cookies["wecom_hub_session"].value
+            use(b_token)
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "000000", "new_pin": "5566"})
+            assert r.status == 401
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "8899", "new_pin": "12"})
+            assert r.status == 400
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "8899", "new_pin": "8899"})
+            assert r.status == 400
+            r = await client.post("/h5/api/me/pin", json={"old_pin": "8899", "new_pin": "5566"})
+            assert r.status == 200
+            r = await client.post("/h5/api/login", json={"userid": "b", "pin": "5566"})
+            assert r.status == 200
+            b_token = r.cookies["wecom_hub_session"].value
+            use(b_token)
+            r = await client.post("/h5/api/logout", json={})
+            assert r.status == 200
+            r = await client.get("/h5/api/reminders")
+            assert r.status == 401
+            use(b_token)
 
             # b 创建提醒（提醒全员）；a 默认看不到 b 的待提醒，勾选全部才可见
             tz = ZoneInfo("Asia/Shanghai")

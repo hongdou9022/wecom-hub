@@ -324,6 +324,34 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
         log.info("H5 全员通报 by %s：%s", user["userid"], content[:60])
         return web.json_response({"ok": True})
 
+    # ---------- 修改自己的登录码 ----------
+
+    async def change_own_pin(request: web.Request) -> web.Response:
+        user, error = await _auth(request)
+        if error:
+            return error
+        assert user is not None
+        try:
+            data = await request.json()
+        except Exception:  # noqa: BLE001
+            return _err("请求格式错误")
+        old_pin = str(data.get("old_pin", "")).strip()
+        new_pin = str(data.get("new_pin", "")).strip()
+        if not old_pin or not new_pin:
+            return _err("请填写原登录码和新登录码")
+        if not (4 <= len(new_pin) <= 8 and new_pin.isdigit()):
+            return _err("新登录码需为 4–8 位数字")
+        if old_pin == new_pin:
+            return _err("新登录码不能和原登录码相同")
+        fresh = hub.store.get_h5_user(user["userid"])
+        if not fresh or not verify_pin(old_pin, fresh.get("pin_hash"), fresh.get("pin_salt")):
+            return _err("原登录码不正确", 401)
+        pin_hash, pin_salt = hash_pin(new_pin)
+        hub.store.set_h5_pin(user["userid"], pin_hash, pin_salt)
+        _fails.pop(user["userid"], None)
+        log.info("成员 %s 修改了自己的 H5 登录码", user["userid"])
+        return web.json_response({"ok": True})
+
     # ---------- 管理员接口 ----------
 
     async def admin_users(request: web.Request) -> web.Response:
@@ -391,5 +419,6 @@ def register_h5_routes(application: web.Application, cfg: Config, hub: Hub) -> N
     application.router.add_delete("/h5/api/reminders/{rid}", cancel_reminder)
     application.router.add_get("/h5/api/history", history)
     application.router.add_post("/h5/api/broadcast", broadcast)
+    application.router.add_post("/h5/api/me/pin", change_own_pin)
     application.router.add_get("/h5/api/admin/users", admin_users)
     application.router.add_post("/h5/api/admin/users/{userid}/pin", admin_reset_pin)

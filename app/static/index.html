@@ -42,6 +42,7 @@
   .userbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 14px; }
   .userbar .who { background: rgba(255,255,255,.2); padding: 4px 12px; border-radius: 999px; }
   .linkbtn { background: none; border: none; color: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; text-decoration: underline; opacity: .9; }
+  .userbar-actions { display: flex; align-items: center; gap: 2px; }
   .card {
     background: var(--card);
     border-radius: var(--radius);
@@ -147,6 +148,8 @@
     cursor: pointer;
     white-space: nowrap;
   }
+  .smallbtn.plain { border-color: var(--border); color: var(--text); }
+  .user-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .codebox {
     margin-top: 12px;
     border: 1px solid #c7d2fe;
@@ -172,7 +175,10 @@
     <div class="hero-sub">家庭通知 · 定时提醒</div>
     <div id="userBar" class="userbar hidden">
       <span class="who">👤 <span id="userName"></span><span id="adminBadge" class="hidden"> · 管理员</span></span>
-      <button id="logoutBtn" class="linkbtn">退出</button>
+      <span class="userbar-actions">
+        <button id="pinBtn" class="linkbtn">改登录码</button>
+        <button id="logoutBtn" class="linkbtn">退出</button>
+      </span>
     </div>
   </header>
 
@@ -196,6 +202,24 @@
       <button class="tab" data-tab="list">📋 待提醒</button>
       <button class="tab hidden" id="adminTabBtn" data-tab="admin">👥 成员</button>
     </nav>
+
+    <div id="pinCard" class="card hidden">
+      <div class="row between">
+        <h2>🔑 修改我的登录码</h2>
+        <button id="pinClose" class="linkbtn" style="color: var(--muted)">关闭</button>
+      </div>
+      <label>原登录码
+        <input id="oldPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      </label>
+      <label>新登录码（4–8 位数字）
+        <input id="newPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="设一个好记的">
+      </label>
+      <label>再输一遍新登录码
+        <input id="newPin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      </label>
+      <button id="pinSave" class="primary">保存新登录码</button>
+      <p id="pinMsg" class="msg"></p>
+    </div>
 
     <div id="tab-remind" class="card">
       <label>提醒谁
@@ -251,7 +275,7 @@
       <h2>成员与登录码</h2>
       <div id="userList"></div>
       <div id="pinResult" class="codebox hidden"></div>
-      <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
+      <p class="hint">每位成员使用自己的登录码登录，彼此看不到操作记录。可随机生成，也可自定义 4–8 位数字；重置后旧登录码立即失效，请把新登录码私下发给对方。</p>
     </div>
   </section>
 
@@ -329,6 +353,8 @@
     show($('userBar'), true);
     show($('loginView'), false);
     show($('appView'), true);
+    show($('pinCard'), false);
+    $('pinResult').classList.add('hidden');
     showAdminUI(user.is_admin);
     fillSelect($('rTarget'), state.members, user.userid, true);
     $('rTarget').value = user.userid;
@@ -508,20 +534,38 @@
         meta.textContent = u.userid;
         info.appendChild(nm);
         info.appendChild(meta);
+        var actions = document.createElement('div');
+        actions.className = 'user-actions';
         var btn = document.createElement('button');
         btn.className = 'smallbtn';
-        btn.textContent = u.has_pin ? '重置登录码' : '生成登录码';
-        btn.onclick = function () { resetPin(u); };
+        btn.textContent = u.has_pin ? '随机重置' : '随机生成';
+        btn.onclick = function () { resetPin(u, false); };
+        var btn2 = document.createElement('button');
+        btn2.className = 'smallbtn plain';
+        btn2.textContent = '自定义';
+        btn2.onclick = function () { resetPin(u, true); };
+        actions.appendChild(btn);
+        actions.appendChild(btn2);
         row.appendChild(info);
-        row.appendChild(btn);
+        row.appendChild(actions);
         box.appendChild(row);
       });
     }).catch(function () {});
   }
 
-  function resetPin(u) {
-    if (u.has_pin && !confirm('重置 ' + u.name + ' 的登录码？旧登录码会立即失效。')) return;
-    api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/pin', { method: 'POST', body: '{}' })
+  function resetPin(u, custom) {
+    var customPin = '';
+    if (custom) {
+      customPin = (prompt('给 ' + u.name + ' 设置自定义登录码（4–8 位数字）：', '') || '').trim();
+      if (!customPin) return;
+      if (!/^\d{4,8}$/.test(customPin)) { toast('登录码需为 4–8 位数字'); return; }
+    } else if (u.has_pin && !confirm('随机重置 ' + u.name + ' 的登录码？旧登录码会立即失效。')) {
+      return;
+    }
+    api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/pin', {
+      method: 'POST',
+      body: customPin ? JSON.stringify({ pin: customPin }) : '{}'
+    })
       .then(function (data) {
         var box = $('pinResult');
         box.innerHTML = '';
@@ -537,9 +581,46 @@
         box.appendChild(tip);
         show(box, true);
         loadAdminUsers();
-        toast('已生成新登录码');
+        toast(customPin ? '已设置自定义登录码' : '已生成随机登录码');
       })
       .catch(function (e) { toast(e.message); });
+  }
+
+  function togglePinCard(force) {
+    var card = $('pinCard');
+    var open = (force !== undefined) ? force : card.classList.contains('hidden');
+    show(card, open);
+    if (open) {
+      $('oldPin').value = '';
+      $('newPin').value = '';
+      $('newPin2').value = '';
+      $('pinMsg').textContent = '';
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  function saveOwnPin() {
+    var oldPin = $('oldPin').value.trim();
+    var n1 = $('newPin').value.trim();
+    var n2 = $('newPin2').value.trim();
+    var msg = $('pinMsg');
+    msg.textContent = '';
+    if (!oldPin) { msg.textContent = '请输入原登录码'; return; }
+    if (!/^\d{4,8}$/.test(n1)) { msg.textContent = '新登录码需为 4–8 位数字'; return; }
+    if (n1 !== n2) { msg.textContent = '两次输入的新登录码不一致'; return; }
+    if (n1 === oldPin) { msg.textContent = '新登录码不能和原登录码相同'; return; }
+    $('pinSave').disabled = true;
+    api('/h5/api/me/pin', {
+      method: 'POST',
+      body: JSON.stringify({ old_pin: oldPin, new_pin: n1 })
+    }).then(function () {
+      $('pinSave').disabled = false;
+      togglePinCard(false);
+      toast('登录码已修改，下次登录请用新码');
+    }).catch(function (e) {
+      msg.textContent = e.message;
+      $('pinSave').disabled = false;
+    });
   }
 
   function switchTab(name) {
@@ -572,6 +653,9 @@
   $('loginPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
   $('rSubmit').addEventListener('click', submitReminder);
   $('nSubmit').addEventListener('click', submitBroadcast);
+  $('pinBtn').addEventListener('click', function () { togglePinCard(); });
+  $('pinClose').addEventListener('click', function () { togglePinCard(false); });
+  $('pinSave').addEventListener('click', saveOwnPin);
   $('refreshBtn').addEventListener('click', loadList);
   $('showAll').addEventListener('change', loadList);
   $('logoutBtn').addEventListener('click', function () {
