@@ -37,6 +37,8 @@ class Config:
     http_host: str = "0.0.0.0"
     http_port: int = 8080
     api_key: str = ""
+    h5_access_code: str = ""
+    h5_session_secret: str = ""
     log_level: str = "INFO"
 
     @property
@@ -65,5 +67,7 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
         http_host=env.get("HTTP_HOST", "0.0.0.0").strip() or "0.0.0.0",
         http_port=int(env.get("HTTP_PORT", "8080") or 8080),
         api_key=env.get("API_KEY", "").strip(),
+        h5_access_code=env.get("H5_ACCESS_CODE", "").strip(),
+        h5_session_secret=env.get("H5_SESSION_SECRET", "").strip(),
         log_level=env.get("LOG_LEVEL", "INFO").strip().upper() or "INFO",
     )

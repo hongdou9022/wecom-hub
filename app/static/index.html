@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>小云助手 · 家庭面板</title>
+<style>
+  :root {
+    --bg: #f3f4f8;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #7a8194;
+    --primary: #4f46e5;
+    --primary-2: #7c3aed;
+    --danger: #e5484d;
+    --border: #e5e7ef;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 0 14px 32px; }
+  .hero {
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #fff;
+    margin: 0 -14px 16px;
+    padding: 26px 22px 20px;
+    border-radius: 0 0 24px 24px;
+    box-shadow: 0 8px 24px rgba(79, 70, 229, .25);
+  }
+  .hero-title { font-size: 24px; font-weight: 700; letter-spacing: .5px; }
+  .hero-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+  .userbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 14px; }
+  .userbar .who { background: rgba(255,255,255,.2); padding: 4px 12px; border-radius: 999px; }
+  .linkbtn { background: none; border: none; color: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; text-decoration: underline; opacity: .9; }
+  .card {
+    background: var(--card);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: 0 2px 10px rgba(20, 24, 40, .05);
+    margin-bottom: 14px;
+  }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+  label.row { display: flex; align-items: center; gap: 8px; color: var(--text); }
+  label.row input { width: auto; margin: 0; }
+  input[type="password"], input[type="text"], input[type="datetime-local"], select, textarea {
+    width: 100%;
+    margin-top: 6px;
+    padding: 12px 12px;
+    font-size: 16px;
+    color: var(--text);
+    background: #fafbff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    outline: none;
+    font-family: inherit;
+    appearance: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+  textarea { resize: vertical; min-height: 84px; }
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a8194' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 36px;
+  }
+  .primary {
+    width: 100%;
+    border: none;
+    border-radius: 12px;
+    padding: 13px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    cursor: pointer;
+    margin-top: 4px;
+  }
+  .primary:active { transform: translateY(1px); }
+  .primary:disabled { opacity: .6; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab {
+    flex: 1;
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 12px;
+    padding: 10px 4px;
+    font-size: 14px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .tab.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip {
+    border: 1px solid var(--border);
+    background: #fafbff;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 12px 0 0; }
+  .msg { font-size: 13.5px; color: var(--danger); min-height: 20px; margin: 10px 0 0; }
+  .hidden { display: none !important; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .between { justify-content: space-between; }
+  .reminder {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: #fbfcff;
+  }
+  .reminder .top { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .reminder .content { font-size: 15px; word-break: break-word; }
+  .reminder .cancel { color: var(--danger); background: none; border: none; font-size: 13px; cursor: pointer; padding: 2px 4px; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 20px 0; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%) translateY(20px);
+    background: rgba(31, 36, 48, .92); color: #fff; padding: 10px 18px; border-radius: 999px;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s ease; max-width: 88vw; text-align: center;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-title">☁️ 小云助手</div>
+    <div class="hero-sub">家庭通知 · 定时提醒</div>
+    <div id="userBar" class="userbar hidden">
+      <span class="who">👤 <span id="userName"></span></span>
+      <button id="logoutBtn" class="linkbtn">退出</button>
+    </div>
+  </header>
+
+  <section id="loginView" class="card hidden">
+    <h2>进入面板</h2>
+    <label>我是谁
+      <select id="loginUser"></select>
+    </label>
+    <label>家庭访问码
+      <input id="loginCode" type="password" autocomplete="off" placeholder="输入访问码">
+    </label>
+    <button id="loginBtn" class="primary">进入</button>
+    <p id="loginMsg" class="msg"></p>
+    <p class="hint">访问码由管理员设置，仅限家人朋友使用。</p>
+  </section>
+
+  <section id="appView" class="hidden">
+    <nav class="tabs">
+      <button class="tab active" data-tab="remind">⏰ 发提醒</button>
+      <button class="tab" data-tab="notify">📢 全员通知</button>
+      <button class="tab" data-tab="list">📋 待提醒</button>
+    </nav>
+
+    <div id="tab-remind" class="card">
+      <label>提醒谁
+        <select id="rTarget"></select>
+      </label>
+      <label>时间
+        <input id="rTime" type="datetime-local">
+      </label>
+      <label class="row"><input id="rDaily" type="checkbox"> 每天这个时间重复</label>
+      <label>提醒内容
+        <textarea id="rContent" maxlength="500" rows="3" placeholder="例如：记得带钥匙 / 交房租"></textarea>
+      </label>
+      <button id="rSubmit" class="primary">设置提醒</button>
+      <div class="quick">
+        <button class="chip" data-quick="hour">1 小时后</button>
+        <button class="chip" data-quick="tonight">今晚 20:00</button>
+        <button class="chip" data-quick="tomorrow9">明天 9:00</button>
+      </div>
+      <p class="hint">到点后，小云助手会把这条提醒推送到对方的企业微信 / 微信。</p>
+    </div>
+
+    <div id="tab-notify" class="card hidden">
+      <label>通报内容
+        <textarea id="nContent" maxlength="1000" rows="4" placeholder="例如：明天上午 9 点停水，请提前储水"></textarea>
+      </label>
+      <button id="nSubmit" class="primary">发送给所有人</button>
+      <p class="hint">会以「📢 全员通报」发给企业里的所有成员（微信插件也能收到）。</p>
+    </div>
+
+    <div id="tab-list" class="card hidden">
+      <div class="row between">
+        <h2>我设置的待提醒</h2>
+        <button id="refreshBtn" class="linkbtn" style="color: var(--primary)">刷新</button>
+      </div>
+      <div id="reminderList"></div>
+    </div>
+  </section>
+
+  <footer class="foot">小云助手 · 仅限家庭成员使用</footer>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  var state = { user: null, members: [], reminders: [] };
+
+  function $(id) { return document.getElementById(id); }
+  function show(el, visible) { el.classList.toggle('hidden', !visible); }
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function toLocalInput(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function api(path, options) {
+    options = options || {};
+    options.credentials = 'same-origin';
+    options.headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    return fetch(path, options).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (data) {
+        if (!resp.ok || data.ok === false) {
+          var err = new Error(data.error || ('请求失败（' + resp.status + '）'));
+          err.status = resp.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function defaultTime() {
+    var d = new Date(Date.now() + 3600 * 1000);
+    d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+    return toLocalInput(d);
+  }
+
+  function fillUserSelect(select, members, addSelfLabel) {
+    select.innerHTML = '';
+    members.forEach(function (m) {
+      var opt = document.createElement('option');
+      opt.value = m.userid;
+      opt.textContent = m.name === (state.user && state.user.name) && addSelfLabel ? (m.name + '（我自己）') : m.name;
+      select.appendChild(opt);
+    });
+  }
+
+  function enterApp(user) {
+    state.user = user;
+    $('userName').textContent = user.name;
+    show($('userBar'), true);
+    show($('loginView'), false);
+    show($('appView'), true);
+    fillUserSelect($('rTarget'), state.members, true);
+    $('rTarget').value = user.userid;
+    $('rTime').value = defaultTime();
+    loadReminders();
+  }
+
+  function showLogin(msg) {
+    state.user = null;
+    show($('userBar'), false);
+    show($('appView'), false);
+    show($('loginView'), true);
+    if (msg) $('loginMsg').textContent = msg;
+    $('loginBtn').disabled = false;
+  }
+
+  function loadMembers() {
+    return api('/h5/api/members').then(function (data) {
+      state.members = data.members || [];
+      fillUserSelect($('loginUser'), state.members, false);
+    }).catch(function (e) {
+      $('loginMsg').textContent = e.message;
+    });
+  }
+
+  function loadSession() {
+    return api('/h5/api/session').then(function (data) {
+      return loadMembers().then(function () { enterApp(data.user); });
+    }).catch(function () {
+      return loadMembers().then(function () { showLogin(); });
+    });
+  }
+
+  function login() {
+    var code = $('loginCode').value.trim();
+    var userid = $('loginUser').value;
+    if (!code) { $('loginMsg').textContent = '请输入访问码'; return; }
+    if (!userid) { $('loginMsg').textContent = '请选择你是谁'; return; }
+    $('loginBtn').disabled = true;
+    $('loginMsg').textContent = '';
+    api('/h5/api/login', { method: 'POST', body: JSON.stringify({ code: code, userid: userid }) })
+      .then(function (data) { $('loginCode').value = ''; enterApp(data.user); })
+      .catch(function (e) { $('loginMsg').textContent = e.message; $('loginBtn').disabled = false; });
+  }
+
+  function submitReminder() {
+    var content = $('rContent').value.trim();
+    var due = $('rTime').value;
+    if (!due) { toast('请选择时间'); return; }
+    if (!content) { toast('请填写提醒内容'); return; }
+    $('rSubmit').disabled = true;
+    api('/h5/api/reminders', {
+      method: 'POST',
+      body: JSON.stringify({
+        target_userid: $('rTarget').value,
+        due: due,
+        content: content,
+        repeat: $('rDaily').checked ? 'daily' : ''
+      })
+    }).then(function (data) {
+      toast('已设置提醒 #' + data.id + '，' + data.due_text);
+      $('rContent').value = '';
+      $('rDaily').checked = false;
+      $('rSubmit').disabled = false;
+    }).catch(function (e) { toast(e.message); $('rSubmit').disabled = false; });
+  }
+
+  function submitBroadcast() {
+    var content = $('nContent').value.trim();
+    if (!content) { toast('请填写通报内容'); return; }
+    $('nSubmit').disabled = true;
+    api('/h5/api/broadcast', { method: 'POST', body: JSON.stringify({ content: content }) })
+      .then(function () {
+        toast('已发送给所有人');
+        $('nContent').value = '';
+        $('nSubmit').disabled = false;
+      })
+      .catch(function (e) { toast(e.message); $('nSubmit').disabled = false; });
+  }
+
+  function renderReminders() {
+    var box = $('reminderList');
+    if (!state.reminders.length) {
+      box.innerHTML = '<div class="empty">还没有待提醒的事项</div>';
+      return;
+    }
+    box.innerHTML = '';
+    state.reminders.forEach(function (r) {
+      var div = document.createElement('div');
+      div.className = 'reminder';
+      var top = document.createElement('div');
+      top.className = 'top';
+      var left = document.createElement('span');
+      left.textContent = '#' + r.id + ' · ' + r.due_text + (r.repeat === 'daily' ? ' · 每天' : '');
+      var btn = document.createElement('button');
+      btn.className = 'cancel';
+      btn.textContent = '取消';
+      btn.onclick = function () { cancelReminder(r.id); };
+      top.appendChild(left);
+      top.appendChild(btn);
+      var content = document.createElement('div');
+      content.className = 'content';
+      content.textContent = (r.target_name ? '提醒 ' + r.target_name + '：' : '') + r.content;
+      div.appendChild(top);
+      div.appendChild(content);
+      box.appendChild(div);
+    });
+  }
+
+  function loadReminders() {
+    return api('/h5/api/reminders').then(function (data) {
+      state.reminders = data.reminders || [];
+      renderReminders();
+    }).catch(function (e) {
+      if (e.status === 401) showLogin('登录已过期，请重新登录');
+    });
+  }
+
+  function cancelReminder(id) {
+    api('/h5/api/reminders/' + id, { method: 'DELETE' }).then(function () {
+      toast('已取消提醒 #' + id);
+      loadReminders();
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    ['remind', 'notify', 'list'].forEach(function (n) { show($('tab-' + n), n === name); });
+    if (name === 'list') loadReminders();
+  }
+
+  function setQuickTime(kind) {
+    var d = new Date();
+    if (kind === 'hour') {
+      d = new Date(Date.now() + 3600 * 1000);
+    } else if (kind === 'tonight') {
+      d.setHours(20, 0, 0, 0);
+      if (d <= new Date()) d.setDate(d.getDate() + 1);
+    } else if (kind === 'tomorrow9') {
+      d.setDate(d.getDate() + 1);
+      d.setHours(9, 0, 0, 0);
+    }
+    $('rTime').value = toLocalInput(d);
+  }
+
+  $('loginBtn').addEventListener('click', login);
+  $('loginCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+  $('rSubmit').addEventListener('click', submitReminder);
+  $('nSubmit').addEventListener('click', submitBroadcast);
+  $('refreshBtn').addEventListener('click', loadReminders);
+  $('logoutBtn').addEventListener('click', function () {
+    api('/h5/api/logout', { method: 'POST', body: '{}' }).catch(function () {}).then(function () {
+      showLogin();
+      $('loginMsg').textContent = '';
+    });
+  });
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+  });
+  document.querySelectorAll('.chip').forEach(function (b) {
+    b.addEventListener('click', function () { setQuickTime(b.dataset.quick); });
+  });
+
+  loadSession();
+})();
+</script>
+</body>
+</html>

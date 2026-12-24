@@ -12,6 +12,7 @@ from aibot import WSClient, WSClientOptions
 from aiohttp import web
 
 from .config import Config, load_config
+from .h5 import register_h5_routes
 from .service import HELP_TEXT, Hub
 from .store import Store
 from .wecom_app import WeComApp
@@ -174,6 +175,7 @@ async def amain() -> None:
             pass
 
     http_app = build_http_app(cfg, store, app_client, ws)
+    register_h5_routes(http_app, cfg, hub)
     runner = web.AppRunner(http_app)
     await runner.setup()
     site = web.TCPSite(runner, cfg.http_host, cfg.http_port)

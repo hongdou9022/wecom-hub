@@ -1,7 +1,6 @@
 services:
   wecom-hub:
-    build: .
-    image: wecom-hub:local
+    image: ghcr.io/hongdou9022/wecom-hub:latest
     container_name: wecom-hub
     restart: unless-stopped
     env_file:
@@ -22,8 +21,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    labels:
-      com.centurylinklabs.watchtower.enable: "false"
 
 volumes:
   wecom_hub_data:
