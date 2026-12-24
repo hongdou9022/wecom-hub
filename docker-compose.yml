@@ -1,0 +1,29 @@
+services:
+  wecom-hub:
+    build: .
+    image: wecom-hub:local
+    container_name: wecom-hub
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - wecom_hub_data:/data
+    tmpfs:
+      - /tmp:size=16m
+    read_only: true
+    ports:
+      - "127.0.0.1:18080:8080"
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+
+volumes:
+  wecom_hub_data:
