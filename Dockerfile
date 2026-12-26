@@ -20,7 +20,9 @@ FROM gcr.io/distroless/static-debian12:nonroot
 ENV TZ=Asia/Shanghai
 
 COPY --from=build /out/wecom-hub /usr/local/bin/wecom-hub
-COPY --from=build --chown=65532:65532 /out/data /data
+# 使用与旧 Python 镜像相同的 uid/gid（10001），升级/回退时已有 /data 卷无需改属主
+COPY --from=build --chown=10001:10001 /out/data /data
+USER 10001:10001
 
 VOLUME ["/data"]
 EXPOSE 8080
