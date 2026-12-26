@@ -127,8 +127,9 @@ func LoadFrom(env map[string]string) Config {
 		WXMPMenuName:     str("WXMP_MENU_NAME", "小云助手"),
 		WXMPMenuForce:    boolean("WXMP_MENU_FORCE", false),
 	}
-	if cfg.WXMPMenuURL == "" {
-		cfg.WXMPMenuURL = cfg.H5BaseURL
+	if cfg.WXMPMenuURL == "" && cfg.H5BaseURL != "" {
+		// 默认菜单入口走网页授权，打开 H5 时自动登录
+		cfg.WXMPMenuURL = cfg.H5BaseURL + "/wx/oauth"
 	}
 
 	if raw := strings.TrimSpace(env["WEATHER_TIMES"]); raw != "" {
@@ -162,6 +163,11 @@ func (c Config) WeatherReady() bool {
 // WXMPReady reports whether the WeChat test account menu sync is fully configured.
 func (c Config) WXMPReady() bool {
 	return c.WXMPAppID != "" && c.WXMPAppSecret != "" && c.WXMPMenuURL != ""
+}
+
+// WXMPOAuthReady reports whether WeChat webpage authorization auto-login can run.
+func (c Config) WXMPOAuthReady() bool {
+	return c.WXMPAppID != "" && c.WXMPAppSecret != "" && c.H5BaseURL != ""
 }
 
 // IsAdmin checks the comma-separated ADMIN_USERIDS list.

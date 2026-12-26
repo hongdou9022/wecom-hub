@@ -16,14 +16,14 @@ func TestLoadDefaultsAndWXMPFallback(t *testing.T) {
 		"WXMP_APPSECRET": "secret",
 		"WXMP_MENU_NAME": "助手",
 	})
-	if cfg.WXMPMenuURL != "https://example.test" {
+	if cfg.WXMPMenuURL != "https://example.test/wx/oauth" {
 		t.Fatalf("menu url fallback=%q", cfg.WXMPMenuURL)
 	}
-	if !cfg.WXMPReady() || cfg.WXMPMenuName != "助手" {
+	if !cfg.WXMPReady() || !cfg.WXMPOAuthReady() || cfg.WXMPMenuName != "助手" {
 		t.Fatalf("wxmp cfg=%+v", cfg)
 	}
 	cfg = LoadFrom(map[string]string{"WXMP_APPID": "wxid", "WXMP_APPSECRET": "secret"})
-	if cfg.WXMPReady() || cfg.WXMPMenuURL != "" {
-		t.Fatal("wxmp should require a menu URL")
+	if cfg.WXMPReady() || cfg.WXMPOAuthReady() || cfg.WXMPMenuURL != "" {
+		t.Fatal("wxmp should require a public H5 base URL")
 	}
 }

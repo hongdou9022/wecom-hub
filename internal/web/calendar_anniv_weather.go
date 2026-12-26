@@ -594,6 +594,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := s.Store.ListH5Users()
+	wxBound := s.Store.ListWXBoundUsers()
 	out := make([]map[string]any, 0, len(rows))
 	for _, u := range rows {
 		out = append(out, map[string]any{
@@ -601,6 +602,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 			"name":     u.Name,
 			"has_pin":  u.PinHash != "",
 			"is_admin": u.IsAdmin,
+			"wx_bound": wxBound[u.UserID],
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "users": out})

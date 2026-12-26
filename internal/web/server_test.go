@@ -88,6 +88,7 @@ type env struct {
 	app    *fakeApp
 	bot    *fakeBot
 	wx     *fakeWeather
+	ws     *web.Server
 	srv    *httptest.Server
 	client *http.Client
 }
@@ -107,6 +108,8 @@ func newEnv(t *testing.T) *env {
 		"QWEATHER_API_KEY":    "testkey",
 		"ALLOW_ALL_BROADCAST": "true",
 		"NOTIFY_CREATOR":      "true",
+		"WXMP_APPID":          "wxapp",
+		"WXMP_APPSECRET":      "wxsecret",
 	})
 	cfg.H5BaseURL = "https://xyzs.862863.xyz"
 	st, err := store.Open(cfg.DBPath)
@@ -126,11 +129,12 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	h.OnAuthenticated(context.Background())
-	srv := httptest.NewServer(web.New(cfg, h).Handler())
+	ws := web.New(cfg, h)
+	srv := httptest.NewServer(ws.Handler())
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
-	return &env{t: t, cfg: cfg, st: st, h: h, app: app, bot: bot, wx: wx, srv: srv, client: client}
+	return &env{t: t, cfg: cfg, st: st, h: h, app: app, bot: bot, wx: wx, ws: ws, srv: srv, client: client}
 }
 
 func (e *env) clearCookies() {

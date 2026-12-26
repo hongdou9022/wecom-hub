@@ -21,9 +21,48 @@ import (
 )
 
 const (
-	DefaultBaseURL = "https://api.weixin.qq.com"
-	menuSigKey     = "wxmp_menu_sig"
+	DefaultBaseURL    = "https://api.weixin.qq.com"
+	OAuthAuthorizeURL = "https://open.weixin.qq.com/connect/oauth2/authorize"
+	menuSigKey        = "wxmp_menu_sig"
 )
+
+// AuthorizeURL builds the WeChat official-account OAuth2 redirect URL (silent snsapi_base).
+func (s *Service) AuthorizeURL(redirectURI, state string) string {
+	params := url.Values{}
+	params.Set("appid", s.AppID)
+	params.Set("redirect_uri", redirectURI)
+	params.Set("response_type", "code")
+	params.Set("scope", "snsapi_base")
+	if state != "" {
+		params.Set("state", state)
+	}
+	return OAuthAuthorizeURL + "?" + params.Encode() + "#wechat_redirect"
+}
+
+// ExchangeCode exchanges a webpage-authorization code for the visitor's openid.
+func (s *Service) ExchangeCode(ctx context.Context, code string) (string, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "", fmt.Errorf("微信网页授权失败: code 为空")
+	}
+	params := url.Values{}
+	params.Set("appid", s.AppID)
+	params.Set("secret", s.AppSecret)
+	params.Set("code", code)
+	params.Set("grant_type", "authorization_code")
+	data, err := s.doJSON(ctx, http.MethodGet, s.BaseURL+"/sns/oauth2/access_token?"+params.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	if ec := toInt(data["errcode"]); ec != 0 {
+		return "", fmt.Errorf("微信网页授权失败: errcode=%d errmsg=%s", ec, toStr(data["errmsg"]))
+	}
+	openid := toStr(data["openid"])
+	if openid == "" {
+		return "", fmt.Errorf("微信网页授权失败: 返回缺少 openid")
+	}
+	return openid, nil
+}
 
 // Service manages the WeChat test official account custom menu (H5 entry only).
 type Service struct {

@@ -102,3 +102,58 @@ func TestSyncMenuAndSignatureSkipAndTokenRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAuthorizeURLAndExchangeCode(t *testing.T) {
+	s := NewService("appid", "secret", "https://example.test/wx/oauth", "小云助手")
+	u := s.AuthorizeURL("https://example.test/wx/callback", "abc123")
+	for _, want := range []string{
+		"https://open.weixin.qq.com/connect/oauth2/authorize?",
+		"appid=appid",
+		"redirect_uri=https%3A%2F%2Fexample.test%2Fwx%2Fcallback",
+		"response_type=code",
+		"scope=snsapi_base",
+		"state=abc123",
+		"#wechat_redirect",
+	} {
+		if !strings.Contains(u, want) {
+			t.Fatalf("authorize url missing %q: %s", want, u)
+		}
+	}
+
+	var lastQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sns/oauth2/access_token" {
+			http.NotFound(w, r)
+			return
+		}
+		lastQuery = r.URL.RawQuery
+		switch r.URL.Query().Get("code") {
+		case "good":
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "expires_in": 7200, "openid": "o-123", "scope": "snsapi_base"})
+		case "bad":
+			_ = json.NewEncoder(w).Encode(map[string]any{"errcode": 40029, "errmsg": "invalid code"})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at"})
+		}
+	}))
+	defer srv.Close()
+	s.BaseURL = srv.URL
+	s.HTTP = srv.Client()
+	ctx := context.Background()
+	openid, err := s.ExchangeCode(ctx, "good")
+	if err != nil || openid != "o-123" {
+		t.Fatalf("openid=%q err=%v", openid, err)
+	}
+	if !strings.Contains(lastQuery, "appid=appid") || !strings.Contains(lastQuery, "secret=secret") || !strings.Contains(lastQuery, "grant_type=authorization_code") {
+		t.Fatalf("query=%s", lastQuery)
+	}
+	if _, err := s.ExchangeCode(ctx, "bad"); err == nil || !strings.Contains(err.Error(), "errcode=40029") {
+		t.Fatalf("bad code err=%v", err)
+	}
+	if _, err := s.ExchangeCode(ctx, "missing"); err == nil || !strings.Contains(err.Error(), "缺少 openid") {
+		t.Fatalf("missing openid err=%v", err)
+	}
+	if _, err := s.ExchangeCode(ctx, ""); err == nil {
+		t.Fatal("empty code should fail")
+	}
+}

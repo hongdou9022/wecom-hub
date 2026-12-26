@@ -147,3 +147,42 @@ func TestTodosTemplatesAudit(t *testing.T) {
 		t.Fatal("setting")
 	}
 }
+
+func TestWXBindings(t *testing.T) {
+	st := openTest(t)
+	if _, ok := st.LookupWXUser("openid-1"); ok {
+		t.Fatal("unexpected initial binding")
+	}
+	if err := st.BindWX("openid-1", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if uid, ok := st.LookupWXUser("openid-1"); !ok || uid != "alice" {
+		t.Fatalf("lookup=%q,%v", uid, ok)
+	}
+	if !st.ListWXBoundUsers()["alice"] {
+		t.Fatal("alice should be bound")
+	}
+	// 同一成员换绑新微信：旧 openid 解绑
+	if err := st.BindWX("openid-2", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.LookupWXUser("openid-1"); ok {
+		t.Fatal("old openid should be replaced")
+	}
+	if uid, ok := st.LookupWXUser("openid-2"); !ok || uid != "alice" {
+		t.Fatalf("new lookup=%q,%v", uid, ok)
+	}
+	// 已绑定其他成员的 openid 不能被再次绑定
+	if err := st.BindWX("openid-2", "bob"); err == nil {
+		t.Fatal("rebinding openid to another user should fail")
+	}
+	if !st.UnbindWXByUserID("alice") {
+		t.Fatal("unbind should remove binding")
+	}
+	if _, ok := st.LookupWXUser("openid-2"); ok {
+		t.Fatal("binding should be gone")
+	}
+	if st.UnbindWXByUserID("alice") {
+		t.Fatal("second unbind should report false")
+	}
+}

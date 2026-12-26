@@ -20,6 +20,7 @@ import (
 	"github.com/hongdou9022/wecom-hub/internal/auth"
 	"github.com/hongdou9022/wecom-hub/internal/config"
 	"github.com/hongdou9022/wecom-hub/internal/hub"
+	"github.com/hongdou9022/wecom-hub/internal/portal"
 	"github.com/hongdou9022/wecom-hub/internal/store"
 	"github.com/hongdou9022/wecom-hub/internal/weather"
 )
@@ -54,6 +55,8 @@ var ActionLabels = map[string]string{
 	"anniversary_sent":   "纪念日提醒",
 	"pin_reset":          "重置登录码",
 	"pin_change":         "修改登录码",
+	"wx_bind":            "绑定微信",
+	"wx_unbind":          "解绑微信",
 	"weather_update":     "天气设置",
 	"weather_sent":       "天气早报",
 }
@@ -68,6 +71,7 @@ type Server struct {
 	Cfg     config.Config
 	Hub     *hub.Hub
 	Store   *store.Store
+	WXMP    *portal.Service
 	Secret  string
 	mux     *http.ServeMux
 	failsMu sync.Mutex
@@ -80,6 +84,7 @@ func New(cfg config.Config, h *hub.Hub) *Server {
 		Cfg:    cfg,
 		Hub:    h,
 		Store:  h.Store,
+		WXMP:   portal.NewService(cfg.WXMPAppID, cfg.WXMPAppSecret, cfg.WXMPMenuURL, cfg.WXMPMenuName),
 		Secret: auth.SessionSecret(cfg.H5SessionSecret, cfg.APIKey),
 		mux:    http.NewServeMux(),
 		fails:  map[string]*loginState{},
@@ -106,6 +111,8 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /h5/api/login", s.login)
 	m.HandleFunc("POST /h5/api/logout", s.logout)
 	m.HandleFunc("GET /h5/api/session", s.sessionInfo)
+	m.HandleFunc("GET /wx/oauth", s.wxOAuthStart)
+	m.HandleFunc("GET /wx/callback", s.wxOAuthCallback)
 
 	m.HandleFunc("GET /h5/api/reminders", s.listReminders)
 	m.HandleFunc("POST /h5/api/reminders", s.createReminder)
@@ -139,6 +146,7 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /h5/api/me/pin", s.changeOwnPin)
 	m.HandleFunc("GET /h5/api/admin/users", s.adminUsers)
 	m.HandleFunc("POST /h5/api/admin/users/{userid}/pin", s.adminResetPin)
+	m.HandleFunc("POST /h5/api/admin/users/{userid}/wx/unbind", s.adminUnbindWX)
 }
 
 // ---------- JSON / request helpers ----------
@@ -584,33 +592,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.failsMu.Lock()
 	delete(s.fails, userid)
 	s.failsMu.Unlock()
-	name := user.Name
-	if name == "" {
-		name = userid
-	}
-	token, err := auth.MakeToken(s.Secret, userid, name, cookieDays*24*time.Hour)
-	if err != nil {
+	if err := s.setSessionForUser(w, r, user); err != nil {
 		writeErr(w, "登录失败，请重试", http.StatusInternalServerError)
 		return
 	}
-	proto := r.Header.Get("X-Forwarded-Proto")
-	if proto == "" {
-		if r.TLS != nil {
-			proto = "https"
-		} else {
-			proto = "http"
-		}
-	}
-	proto = strings.TrimSpace(strings.Split(proto, ",")[0])
-	http.SetCookie(w, &http.Cookie{
-		Name:     auth.CookieName,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   cookieDays * 86400,
-		HttpOnly: true,
-		Secure:   proto == "https",
-		SameSite: http.SameSiteLaxMode,
-	})
+	s.maybeBindWX(w, r, userid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": userPayload(user)})
 }
 

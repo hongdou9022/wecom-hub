@@ -227,6 +227,11 @@ var schemaStatements = []string{
 		action TEXT NOT NULL,
 		detail TEXT
 	)`,
+	`CREATE TABLE IF NOT EXISTS wx_bindings (
+		openid TEXT PRIMARY KEY,
+		userid TEXT NOT NULL UNIQUE,
+		bound_at INTEGER NOT NULL
+	)`,
 }
 
 var defaultTemplates = []struct{ title, content string }{
@@ -759,6 +764,90 @@ func (s *Store) SetH5PIN(userid, hash, salt string) bool {
 	}
 	n, _ := res.RowsAffected()
 	return n > 0
+}
+
+// ---------- WeChat official-account OAuth bindings ----------
+
+// LookupWXUser maps a WeChat test-account openid to an H5 userid.
+func (s *Store) LookupWXUser(openid string) (string, bool) {
+	openid = strings.TrimSpace(openid)
+	if openid == "" {
+		return "", false
+	}
+	var userid string
+	if err := s.db.QueryRow(`SELECT userid FROM wx_bindings WHERE openid=?`, openid).Scan(&userid); err != nil {
+		return "", false
+	}
+	return userid, true
+}
+
+// BindWX binds an openid to a userid. One openid cannot be bound to another
+// user; binding a new openid for the same user replaces their previous one.
+func (s *Store) BindWX(openid, userid string) error {
+	openid = strings.TrimSpace(openid)
+	userid = strings.TrimSpace(userid)
+	if openid == "" || userid == "" {
+		return errors.New("openid 和 userid 不能为空")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var existing string
+	err = tx.QueryRow(`SELECT userid FROM wx_bindings WHERE openid=?`, openid).Scan(&existing)
+	if err == nil && existing != userid {
+		return fmt.Errorf("该微信已绑定其他成员")
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM wx_bindings WHERE userid=? AND openid<>?`, userid, openid); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO wx_bindings(openid, userid, bound_at) VALUES(?,?,?)
+		ON CONFLICT(openid) DO UPDATE SET userid=excluded.userid, bound_at=excluded.bound_at`,
+		openid, userid, time.Now().Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// UnbindWXByUserID removes any WeChat binding for a user.
+func (s *Store) UnbindWXByUserID(userid string) bool {
+	res, err := s.db.Exec(`DELETE FROM wx_bindings WHERE userid=?`, strings.TrimSpace(userid))
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+// UnbindWXByOpenID removes the binding for an openid.
+func (s *Store) UnbindWXByOpenID(openid string) bool {
+	res, err := s.db.Exec(`DELETE FROM wx_bindings WHERE openid=?`, strings.TrimSpace(openid))
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+// ListWXBoundUsers returns the set of userids that have a WeChat binding.
+func (s *Store) ListWXBoundUsers() map[string]bool {
+	out := map[string]bool{}
+	rows, err := s.db.Query(`SELECT userid FROM wx_bindings`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid string
+		if err := rows.Scan(&uid); err == nil && uid != "" {
+			out[uid] = true
+		}
+	}
+	return out
 }
 
 // ---------- todos ----------
