@@ -31,6 +31,9 @@ func TestLunarConversions(t *testing.T) {
 	if _, ok := LunarToSolarStrict(2026, 6, 1, true); ok {
 		t.Fatalf("2026 has no leap 6")
 	}
+	if LunarLeapMonth(2025) != 6 || LunarLeapMonth(2026) != 0 {
+		t.Fatalf("leap months: 2025=%d 2026=%d", LunarLeapMonth(2025), LunarLeapMonth(2026))
+	}
 	// 闰月必填校验：2025 闰六月存在，且闰月大小与月份表一致
 	if _, ok := LunarToSolarStrict(2025, 6, 1, true); !ok {
 		t.Fatalf("2025 leap 6 should exist")

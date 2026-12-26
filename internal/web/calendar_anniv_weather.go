@@ -241,6 +241,18 @@ func parseBoolish(v any) bool {
 	return boolFromAny(v)
 }
 
+func (s *Server) lunarLeapMonthInfo(w http.ResponseWriter, r *http.Request) {
+	if s.requireAuth(w, r) == nil {
+		return
+	}
+	year, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("year")))
+	if err != nil || year < 1900 || year > 2099 {
+		writeErr(w, "年份需在 1900–2099 之间", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "year": year, "leap_month": anniv.LunarLeapMonth(year)})
+}
+
 func (s *Server) createAnniversary(w http.ResponseWriter, r *http.Request) {
 	user := s.requireAuth(w, r)
 	if user == nil {
@@ -286,10 +298,6 @@ func (s *Server) createAnniversary(w http.ResponseWriter, r *http.Request) {
 	lunarYear, lunarMonth, lunarDay := 0, 0, 0
 	isLeap := false
 	if calType == "lunar" {
-		leap := false
-		if v, exists := data["is_leap"]; exists {
-			leap = parseBoolish(v)
-		}
 		var ly, lm, ld int
 		if dateStr != "" {
 			parsed, errMsg := parseDateField(dateStr)
@@ -323,15 +331,21 @@ func (s *Server) createAnniversary(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, "农历月份需为 1–12，日期需为 1–30", http.StatusBadRequest)
 			return
 		}
+		// The leap month of a lunar year is computed by the server; the client
+		// only tells us whether the user picked the computed leap-month entry.
+		leapMonth := anniv.LunarLeapMonth(ly)
+		leap := parseBoolish(data["is_leap"])
+		if leap && leapMonth != lm {
+			writeErr(w, fmt.Sprintf("农历 %d 年没有闰%d月", ly, lm), http.StatusBadRequest)
+			return
+		}
 		conv, ok := anniv.LunarToSolarStrict(ly, lm, ld, leap)
 		if !ok {
+			monthLabel := fmt.Sprintf("%d月", lm)
 			if leap {
-				if _, ok := anniv.LunarToSolarStrict(ly, lm, 1, true); !ok {
-					writeErr(w, fmt.Sprintf("农历 %d 年没有闰%d月，请取消勾选「闰月」", ly, lm), http.StatusBadRequest)
-					return
-				}
+				monthLabel = fmt.Sprintf("闰%d月", lm)
 			}
-			writeErr(w, fmt.Sprintf("农历 %d 年%d月没有%d日，请检查日期", ly, lm, ld), http.StatusBadRequest)
+			writeErr(w, fmt.Sprintf("农历 %d 年%s没有%d日，请检查日期", ly, monthLabel, ld), http.StatusBadRequest)
 			return
 		}
 		dateStr = conv.Format("2006-01-02")

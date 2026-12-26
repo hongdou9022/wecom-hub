@@ -135,6 +135,7 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("DELETE /h5/api/templates/{tid}", s.deleteTemplate)
 
 	m.HandleFunc("GET /h5/api/calendar", s.calendarView)
+	m.HandleFunc("GET /h5/api/lunar/leap-month", s.lunarLeapMonthInfo)
 	m.HandleFunc("GET /h5/api/anniversaries", s.listAnniversaries)
 	m.HandleFunc("POST /h5/api/anniversaries", s.createAnniversary)
 	m.HandleFunc("DELETE /h5/api/anniversaries/{aid}", s.deleteAnniversary)

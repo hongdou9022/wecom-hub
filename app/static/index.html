@@ -54,7 +54,7 @@
   h2 { font-size: 17px; margin: 0 0 12px; }
   .card-title { font-size: 15px; font-weight: 700; }
   label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 11px; }
-  input[type="password"], input[type="text"], input[type="number"], input[type="datetime-local"], input[type="time"], input[type="date"], select, textarea {
+  input[type="password"], input[type="text"], input[type="number"], select, textarea {
     width: 100%;
     margin-top: 5px;
     padding: 11px 12px;
@@ -165,10 +165,40 @@
   .check input { width: auto; margin: 0; min-height: 0; }
   .two-col { display: flex; gap: 8px; }
   .two-col > * { flex: 1; min-width: 0; }
-  .date3 { display: flex; gap: 8px; align-items: stretch; }
-  .date3 > * { min-width: 0; margin-top: 0; }
-  .date3 input { flex: 1.15; text-align: center; padding-left: 8px; padding-right: 8px; }
-  .date3 select { flex: 1; padding: 11px 26px 11px 8px; background-position: right 8px center; text-align: center; }
+  .date3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+  .date3 > * { width: 100%; min-width: 0; margin-top: 0; height: 44px; min-height: 44px; padding: 0 8px; text-align: center; font-size: 15px; line-height: 42px; }
+  .date3 .picker-trigger { padding: 0 20px 0 4px; background-position: right 7px center; }
+  .picker-trigger {
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a8194' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 36px;
+  }
+  .picker-trigger[readonly] { caret-color: transparent; }
+  .picker-mask { position: fixed; inset: 0; background: rgba(20, 24, 40, .46); z-index: 120; display: flex; align-items: flex-end; justify-content: center; }
+  .picker-sheet { width: 100%; max-width: 520px; background: #fff; border-radius: 20px 20px 0 0; box-shadow: 0 -8px 32px rgba(20,24,40,.22); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .picker-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 4px; }
+  .picker-title { font-size: 15px; font-weight: 700; }
+  .picker-btn { border: none; background: none; font-family: inherit; font-size: 15px; padding: 6px 4px; cursor: pointer; }
+  .picker-btn.cancel { color: var(--muted); }
+  .picker-btn.ok { color: var(--primary); font-weight: 700; }
+  .picker-units { display: flex; gap: 6px; padding: 2px 12px 0; }
+  .picker-units span { flex: 1; text-align: center; font-size: 12px; color: var(--muted); }
+  .picker-cols { display: flex; gap: 6px; padding: 6px 12px 10px; }
+  .picker-col {
+    flex: 1; min-width: 0; box-sizing: content-box; height: 40px; overflow-y: auto; scroll-snap-type: y mandatory;
+    background: #fafbff; border: 1px solid var(--border); border-radius: 14px; padding: 80px 0;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .picker-col::-webkit-scrollbar { display: none; }
+  .picker-item {
+    display: block; width: 100%; height: 40px; line-height: 40px; padding: 0; border: none;
+    background: none; color: var(--muted); font-family: inherit; font-size: 16px; text-align: center;
+    scroll-snap-align: center; cursor: pointer;
+  }
+  .picker-item.on { color: var(--primary); font-weight: 700; background: #eef2ff; }
+  .picker-clear { display: block; margin: 0 auto; border: none; background: none; color: var(--danger); font-family: inherit; font-size: 14px; padding: 8px 18px; cursor: pointer; }
   .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 8px; gap: 8px; }
   .sec-title { font-size: 14px; font-weight: 700; }
   .remcard {
@@ -379,7 +409,7 @@
         </label>
         <div class="two-col" id="scheduleWrap">
           <label class="field">时间
-            <input id="rTime" type="datetime-local">
+            <input id="rTime" type="text" readonly class="picker-trigger" data-picker="datetime" placeholder="选择日期和时间" autocomplete="off">
           </label>
           <label class="field">重复
             <select id="rRepeat">
@@ -415,7 +445,7 @@
         </label>
         <div class="two-col">
           <label class="field">时间
-            <input id="eTime" type="datetime-local">
+            <input id="eTime" type="text" readonly class="picker-trigger" data-picker="datetime" placeholder="选择日期和时间" autocomplete="off">
           </label>
           <label class="field">重复
             <select id="eRepeat">
@@ -449,10 +479,10 @@
         </form>
         <div class="two-col">
           <label class="field">日期（可选）
-            <input id="todoDue" type="date">
+            <input id="todoDue" type="text" readonly class="picker-trigger" data-picker="date" data-clearable="1" placeholder="选择日期（可选）" autocomplete="off">
           </label>
           <label class="field">提醒时间（可选）
-            <input id="todoTime" type="time">
+            <input id="todoTime" type="text" readonly class="picker-trigger" data-picker="time" data-clearable="1" placeholder="选择时间（可选）" autocomplete="off">
           </label>
         </div>
         <label class="field">指派给
@@ -514,20 +544,20 @@
         <label class="field">日期 <span id="annivCalHint" class="muted">（公历）</span>
           <div class="date3">
             <input id="annivYear" type="text" inputmode="numeric" maxlength="4" placeholder="年" autocomplete="off">
-            <select id="annivMonth"></select>
-            <select id="annivDay"></select>
+            <input id="annivMonth" type="text" readonly class="picker-trigger" data-anniv-part="month" inputmode="none" aria-label="月份" autocomplete="off">
+            <input id="annivDay" type="text" readonly class="picker-trigger" data-anniv-part="day" inputmode="none" aria-label="日期" autocomplete="off">
           </div>
         </label>
         <label class="check" style="margin: 2px 0 8px;"><input id="annivLunar" type="checkbox"> 勾选后按农历解释上面的年月日</label>
-        <label id="annivLeapWrap" class="check hidden" style="margin: 2px 0 8px;"><input id="annivLeap" type="checkbox"> 闰月（仅该年有闰月且填的是闰月时勾选）</label>
+        <p id="annivLeapHint" class="hint hidden" style="margin: 0 0 10px;"></p>
         <label class="field">当天推送时间
-          <input id="annivTime" type="time" value="09:00">
+          <input id="annivTime" type="text" readonly class="picker-trigger" data-picker="time" value="09:00" placeholder="选择时间" autocomplete="off">
         </label>
         <label class="check" style="margin: 2px 0 10px;"><input id="annivRemind" type="checkbox" checked> 当天按时向我推送提醒</label>
         <label class="field">备注（可选）
           <input id="annivNote" type="text" maxlength="100" placeholder="比如：一起吃饭 / 记得准备礼物">
         </label>
-        <p class="hint">勾选「农历」后，上面填的年月日直接按农历理解（例如 1990 / 1 / 5 就是农历 1990 年正月初五），以后每年到对应的农历月日提醒你。纪念日属于个人：只显示在自己的列表和日历里，提醒也只推给你本人。</p>
+        <p class="hint">勾选「农历」后，上面填的年月日直接按农历理解（例如 1990 / 1 / 5 就是农历 1990 年正月初五）。闰月会根据年份自动判断：所选月份正好是该年的闰月时，会按闰月记录，不需要手动勾选。以后每年到对应的农历月日提醒你；纪念日属于个人，只显示在自己的列表和日历里，提醒也只推给你本人。</p>
         <button id="annivAdd" class="primary">添加纪念日</button>
       </div>
       <div class="card">
@@ -608,6 +638,18 @@
     </div>
   </div>
 </div>
+<div id="pickerMask" class="picker-mask hidden" role="presentation">
+  <div class="picker-sheet" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="picker-head">
+      <button type="button" id="pickerCancel" class="picker-btn cancel">取消</button>
+      <div id="pickerTitle" class="picker-title">请选择</div>
+      <button type="button" id="pickerOk" class="picker-btn ok">确定</button>
+    </div>
+    <div id="pickerUnits" class="picker-units"></div>
+    <div id="pickerCols" class="picker-cols"></div>
+    <button type="button" id="pickerClear" class="picker-clear hidden">清除已选</button>
+  </div>
+</div>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -632,7 +674,8 @@
     calDay: '',
     calDays: {},
     calAll: false,
-    historyTab: 'history'
+    historyTab: 'history',
+    lunarLeapCache: {}
   };
 
   function $(id) { return document.getElementById(id); }
@@ -727,7 +770,10 @@
   }
   function pad(n) { return String(n).padStart(2, '0'); }
   function toLocalInput(d) {
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function daysInMonth(year, month) {
+    return new Date(year, month, 0).getDate();
   }
   function toDateStr(d) {
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -751,6 +797,282 @@
     var d = new Date(Date.now() + 3600 * 1000);
     d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
     return toLocalInput(d);
+  }
+
+  // ---------- 自研日期/时间滚轮选择器（统一界面风格） ----------
+  var PICKER_ITEM_H = 40;
+  var pickerState = null;
+
+  function buildPickerColumns(st) {
+    function range(a, b, fmt) {
+      var out = [];
+      for (var i = a; i <= b; i++) out.push({ value: String(i), label: fmt(i) });
+      return out;
+    }
+    if (st.kind === 'single') {
+      return [{ key: 'single', unit: '', items: st.items || [], selected: st.selected.single }];
+    }
+    var cols = [];
+    if (st.kind === 'datetime' || st.kind === 'date') {
+      var y = st.selected.year, m = st.selected.month;
+      var yNow = new Date().getFullYear();
+      var startY = Math.min(yNow - 1, y), endY = Math.max(yNow + 10, y);
+      cols.push({ key: 'year', unit: '年', items: range(startY, endY, function (v) { return String(v); }), selected: y });
+      cols.push({ key: 'month', unit: '月', items: range(1, 12, function (v) { return pad(v); }), selected: m });
+      cols.push({ key: 'day', unit: '日', items: range(1, daysInMonth(y, m), function (v) { return pad(v); }), selected: st.selected.day });
+    }
+    if (st.kind === 'datetime' || st.kind === 'time') {
+      cols.push({ key: 'hour', unit: '时', items: range(0, 23, function (v) { return pad(v); }), selected: st.selected.hour });
+      cols.push({ key: 'minute', unit: '分', items: range(0, 59, function (v) { return pad(v); }), selected: st.selected.minute });
+    }
+    return cols;
+  }
+
+  function fillPickerColumn(col, def) {
+    col.innerHTML = '';
+    col.dataset.key = def.key;
+    col._items = def.items;
+    def.items.forEach(function (it) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'picker-item' + (String(it.value) === String(def.selected) ? ' on' : '');
+      btn.dataset.value = String(it.value);
+      btn.textContent = it.label;
+      btn.addEventListener('click', function () { choosePickerValue(def.key, it.value, true); });
+      col.appendChild(btn);
+    });
+  }
+
+  function makePickerCol(def) {
+    var col = document.createElement('div');
+    col.className = 'picker-col';
+    fillPickerColumn(col, def);
+    col.addEventListener('scroll', function () { onPickerColScroll(col); }, { passive: true });
+    return col;
+  }
+
+  function findPickerColumnDef(key) {
+    var cols = buildPickerColumns(pickerState);
+    for (var i = 0; i < cols.length; i++) if (cols[i].key === key) return cols[i];
+    return null;
+  }
+
+  function renderPicker() {
+    var cols = buildPickerColumns(pickerState);
+    var units = $('pickerUnits');
+    units.innerHTML = '';
+    show(units, pickerState.kind !== 'single');
+    if (pickerState.kind !== 'single') {
+      cols.forEach(function (c) {
+        var sp = document.createElement('span');
+        sp.textContent = c.unit;
+        units.appendChild(sp);
+      });
+    }
+    var box = $('pickerCols');
+    box.innerHTML = '';
+    cols.forEach(function (def) { box.appendChild(makePickerCol(def)); });
+    scrollPickerToSelected();
+  }
+
+  function scrollPickerCol(key) {
+    var col = document.querySelector('#pickerCols .picker-col[data-key="' + key + '"]');
+    if (!col || !pickerState) return;
+    var sel = key === 'single' ? pickerState.selected.single : pickerState.selected[key];
+    var items = col.querySelectorAll('.picker-item');
+    var idx = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].dataset.value === String(sel)) { idx = i; break; }
+    }
+    col.scrollTop = idx * PICKER_ITEM_H;
+  }
+
+  function scrollPickerToSelected() {
+    if (!pickerState) return;
+    Array.prototype.forEach.call(document.querySelectorAll('#pickerCols .picker-col'), function (col) {
+      scrollPickerCol(col.dataset.key);
+    });
+  }
+
+  function updatePickerColClasses(key, val) {
+    var col = document.querySelector('#pickerCols .picker-col[data-key="' + key + '"]');
+    if (!col) return;
+    Array.prototype.forEach.call(col.querySelectorAll('.picker-item'), function (b) {
+      b.classList.toggle('on', b.dataset.value === String(val));
+    });
+  }
+
+  function rebuildPickerDayCol() {
+    if (!pickerState) return;
+    var old = document.querySelector('#pickerCols .picker-col[data-key="day"]');
+    var def = findPickerColumnDef('day');
+    if (!old || !def) return;
+    var col = makePickerCol(def);
+    old.parentNode.replaceChild(col, old);
+    scrollPickerCol('day');
+  }
+
+  function choosePickerValue(key, val, scroll) {
+    if (!pickerState) return;
+    if (key === 'single') {
+      pickerState.selected.single = String(val);
+    } else {
+      pickerState.selected[key] = typeof val === 'number' ? val : parseInt(val, 10);
+      if (key === 'year' || key === 'month') {
+        var max = daysInMonth(pickerState.selected.year, pickerState.selected.month);
+        if (pickerState.selected.day > max) {
+          pickerState.selected.day = max;
+          updatePickerColClasses('day', max);
+        }
+        rebuildPickerDayCol();
+      }
+    }
+    var current = key === 'single' ? pickerState.selected.single : pickerState.selected[key];
+    updatePickerColClasses(key, current);
+    if (scroll || key === 'day') scrollPickerCol(key);
+  }
+
+  function onPickerColScroll(col) {
+    clearTimeout(col._pickerTimer);
+    col._pickerTimer = setTimeout(function () {
+      if (!pickerState || !col._items || !col._items.length) return;
+      var key = col.dataset.key;
+      var idx = Math.max(0, Math.min(col._items.length - 1, Math.round(col.scrollTop / PICKER_ITEM_H)));
+      var val = col._items[idx].value;
+      var cur = key === 'single' ? pickerState.selected.single : pickerState.selected[key];
+      if (String(cur) === String(val)) return;
+      choosePickerValue(key, val, false);
+    }, 70);
+  }
+
+  function openPicker(cfg) {
+    return new Promise(function (resolve) {
+      var now = new Date();
+      var y = now.getFullYear(), mo = now.getMonth() + 1, da = now.getDate(), hh = now.getHours(), mi = now.getMinutes();
+      var st = {
+        kind: cfg.kind || 'single',
+        title: cfg.title || '请选择',
+        selected: {},
+        items: cfg.items || [],
+        resolve: resolve,
+        clearable: !!cfg.clearable,
+        hasValue: !!cfg.hasValue
+      };
+      if (st.kind === 'datetime' || st.kind === 'date') {
+        var sm = String(cfg.value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (sm) {
+          y = parseInt(sm[1], 10); mo = parseInt(sm[2], 10); da = parseInt(sm[3], 10);
+          da = Math.min(da, daysInMonth(y, mo));
+        }
+        if (st.kind === 'datetime') {
+          var stm = String(cfg.value || '').match(/(\d{2}):(\d{2})$/);
+          if (stm) { hh = parseInt(stm[1], 10); mi = parseInt(stm[2], 10); }
+        }
+        st.selected = { year: y, month: mo, day: da, hour: hh, minute: mi };
+      } else if (st.kind === 'time') {
+        var tm = String(cfg.value || '').match(/^(\d{1,2}):(\d{2})$/);
+        if (tm) { hh = Math.min(23, parseInt(tm[1], 10)); mi = Math.min(59, parseInt(tm[2], 10)); }
+        st.selected = { hour: hh, minute: mi };
+      } else {
+        st.kind = 'single';
+        var first = st.items.length ? String(st.items[0].value) : '';
+        var selected = cfg.value != null && cfg.value !== '' ? String(cfg.value) : first;
+        var found = false;
+        st.items.forEach(function (it) { if (String(it.value) === selected) found = true; });
+        st.selected = { single: found ? selected : first };
+      }
+      pickerState = st;
+      $('pickerTitle').textContent = st.title;
+      renderPicker();
+      show($('pickerClear'), st.kind !== 'single' && st.clearable && st.hasValue);
+      show($('pickerMask'), true);
+      setTimeout(scrollPickerToSelected, 0);
+    });
+  }
+
+  function finishPicker(value) {
+    if (!pickerState) return;
+    var resolve = pickerState.resolve;
+    pickerState = null;
+    show($('pickerMask'), false);
+    resolve(value);
+  }
+
+  function confirmPicker() {
+    if (!pickerState) return;
+    var st = pickerState, s = st.selected, val;
+    if (st.kind === 'datetime') val = s.year + '-' + pad(s.month) + '-' + pad(s.day) + ' ' + pad(s.hour) + ':' + pad(s.minute);
+    else if (st.kind === 'date') val = s.year + '-' + pad(s.month) + '-' + pad(s.day);
+    else if (st.kind === 'time') val = pad(s.hour) + ':' + pad(s.minute);
+    else val = s.single;
+    finishPicker(val);
+  }
+
+  function openAnnivPartPicker(part) {
+    var lunar = $('annivLunar').checked;
+    var items = [];
+    if (part === 'month') {
+      var ms = annivMonthState();
+      var showMonthPicker = function (leapMonth) {
+        var list = [];
+        for (var m = 1; m <= 12; m++) {
+          list.push({ value: String(m), label: lunar ? ANNIV_MONTHS[m - 1] : (m + ' 月') });
+          if (lunar && leapMonth === m) {
+            list.push({ value: m + 'L', label: '闰' + ANNIV_MONTHS[m - 1] });
+          }
+        }
+        var curVal = String(ms.month) + (ms.leap && lunar && leapMonth === ms.month ? 'L' : '');
+        openPicker({ kind: 'single', title: lunar ? '选择农历月份' : '选择月份', items: list, value: curVal }).then(function (val) {
+          if (val == null) return;
+          setAnnivMonth(parseInt(val, 10), /L$/.test(val));
+          clampAnnivDay();
+          refreshAnnivLeapHint();
+        });
+      };
+      if (lunar) {
+        var year = annivYearNumber();
+        if (!year) {
+          toast('请先填写年份，以便自动计算闰月');
+          $('annivYear').focus();
+          return;
+        }
+        fetchLunarLeap(year).then(showMonthPicker).catch(function () { showMonthPicker(0); });
+      } else {
+        showMonthPicker(0);
+      }
+      return;
+    }
+    var y = annivYearNumber();
+    var month = parseInt($('annivMonth').dataset.value, 10) || 1;
+    var maxD = lunar ? 30 : (y ? daysInMonth(y, month) : 31);
+    for (var d = 1; d <= maxD; d++) {
+      items.push({ value: String(d), label: lunar ? ANNIV_DAYS[d - 1] : (d + ' 日') });
+    }
+    var curD = String(Math.min(maxD, parseInt($('annivDay').dataset.value, 10) || 1));
+    openPicker({ kind: 'single', title: lunar ? '选择农历日期' : '选择日期', items: items, value: curD }).then(function (val) {
+      if (val == null) return;
+      setAnnivDay(parseInt(val, 10));
+    });
+  }
+
+  function openPickerForElement(el) {
+    if (el.dataset.annivPart) {
+      openAnnivPartPicker(el.dataset.annivPart);
+      return;
+    }
+    var kind = el.dataset.picker || 'datetime';
+    var title = kind === 'datetime' ? '选择日期和时间' : (kind === 'date' ? '选择日期' : '选择时间');
+    openPicker({
+      kind: kind,
+      title: title,
+      value: el.value || '',
+      clearable: el.dataset.clearable === '1',
+      hasValue: !!el.value
+    }).then(function (val) {
+      if (val === null) return;
+      el.value = val;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
   }
 
   function nameOf(uid) {
@@ -1675,32 +1997,113 @@
     '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'
   ];
 
+  function annivYearNumber() {
+    var yStr = $('annivYear').value.trim();
+    if (!/^(19|20)\d{2}$/.test(yStr)) return 0;
+    var year = parseInt(yStr, 10);
+    return (year >= 1900 && year <= 2099) ? year : 0;
+  }
+
+  function annivDayMax(lunar, year, month) {
+    if (lunar) return 30;
+    return year ? daysInMonth(year, month) : 31;
+  }
+
+  function annivMonthState() {
+    var m = parseInt($('annivMonth').dataset.value, 10) || 1;
+    return { month: Math.min(12, Math.max(1, m)), leap: $('annivMonth').dataset.leap === '1' };
+  }
+
+  function setAnnivMonth(m, isLeap) {
+    m = Math.min(12, Math.max(1, m || 1));
+    var lunar = $('annivLunar').checked;
+    isLeap = !!isLeap && lunar;
+    $('annivMonth').dataset.value = String(m);
+    $('annivMonth').dataset.leap = isLeap ? '1' : '0';
+    $('annivMonth').value = lunar ? ((isLeap ? '闰' : '') + ANNIV_MONTHS[m - 1]) : (m + ' 月');
+  }
+
+  function setAnnivDay(d) {
+    var lunar = $('annivLunar').checked;
+    var max = lunar ? 30 : 31;
+    d = Math.min(max, Math.max(1, d || 1));
+    $('annivDay').dataset.value = String(d);
+    $('annivDay').value = lunar ? ANNIV_DAYS[d - 1] : (d + ' 日');
+  }
+
+  function clampAnnivDay() {
+    var lunar = $('annivLunar').checked;
+    var year = annivYearNumber();
+    var month = annivMonthState().month;
+    var day = parseInt($('annivDay').dataset.value, 10) || 1;
+    var maxD = annivDayMax(lunar, year, month);
+    setAnnivDay(Math.min(day, maxD));
+  }
+
+  function fetchLunarLeap(year) {
+    if (Object.prototype.hasOwnProperty.call(state.lunarLeapCache, year)) {
+      return Promise.resolve(state.lunarLeapCache[year]);
+    }
+    return api('/h5/api/lunar/leap-month?year=' + encodeURIComponent(year)).then(function (data) {
+      var leap = parseInt(data.leap_month, 10) || 0;
+      state.lunarLeapCache[year] = leap;
+      return leap;
+    });
+  }
+
+  var annivLeapTimer = null;
+  function refreshAnnivLeapHint() {
+    var hint = $('annivLeapHint');
+    if (!$('annivLunar').checked) {
+      show(hint, false);
+      hint.textContent = '';
+      return;
+    }
+    var year = annivYearNumber();
+    if (!year) {
+      var cur = annivMonthState();
+      if (cur.leap) setAnnivMonth(cur.month, false);
+      show(hint, false);
+      hint.textContent = '';
+      return;
+    }
+    clearTimeout(annivLeapTimer);
+    annivLeapTimer = setTimeout(function () {
+      fetchLunarLeap(year).then(function (leap) {
+        if (!$('annivLunar').checked || annivYearNumber() !== year) return;
+        var ms = annivMonthState();
+        if (ms.leap && leap !== ms.month) {
+          setAnnivMonth(ms.month, false);
+          ms.leap = false;
+        }
+        var text;
+        var leapLabel = leap ? ANNIV_MONTHS[leap - 1] : '';
+        if (!leap) {
+          text = '农历 ' + year + ' 年无闰月';
+        } else if (ms.leap) {
+          text = '农历 ' + year + ' 年闰' + leapLabel + '，将按闰' + leapLabel + '记录';
+        } else {
+          text = '农历 ' + year + ' 年闰' + leapLabel + '，月份中可选「闰' + leapLabel + '」';
+        }
+        hint.textContent = text;
+        show(hint, true);
+      }).catch(function () { show(hint, false); });
+    }, 160);
+  }
+
   function fillAnnivDateOptions() {
     var lunar = $('annivLunar').checked;
-    var mSel = $('annivMonth');
-    var dSel = $('annivDay');
-    var oldM = parseInt(mSel.value, 10) || 1;
-    var oldD = parseInt(dSel.value, 10) || 1;
-    mSel.innerHTML = '';
-    for (var m = 1; m <= 12; m++) {
-      var om = document.createElement('option');
-      om.value = String(m);
-      om.textContent = lunar ? ANNIV_MONTHS[m - 1] : (m + ' 月');
-      mSel.appendChild(om);
-    }
-    dSel.innerHTML = '';
-    var maxD = lunar ? 30 : 31;
-    for (var d = 1; d <= maxD; d++) {
-      var od = document.createElement('option');
-      od.value = String(d);
-      od.textContent = lunar ? ANNIV_DAYS[d - 1] : (d + ' 日');
-      dSel.appendChild(od);
-    }
-    mSel.value = String(Math.min(12, Math.max(1, oldM)));
-    dSel.value = String(Math.min(maxD, Math.max(1, oldD)));
-    show($('annivLeapWrap'), lunar);
-    if (!lunar) $('annivLeap').checked = false;
+    var ms = annivMonthState();
+    var oldM = ms.month;
+    var oldLeap = lunar && ms.leap;
+    var oldD = parseInt($('annivDay').dataset.value, 10) || 1;
+    var year = annivYearNumber();
+    var maxD = annivDayMax(lunar, year, oldM);
+    oldD = Math.min(maxD, Math.max(1, oldD));
+    setAnnivMonth(oldM, oldLeap);
+    setAnnivDay(oldD);
     $('annivCalHint').textContent = lunar ? '（农历）' : '（公历）';
+    refreshAnnivLeapHint();
   }
 
   function addAnniversary() {
@@ -1712,14 +2115,23 @@
     var note = $('annivNote').value.trim();
     if (!title) { toast('请填写纪念日名称'); $('annivTitle').focus(); return; }
     if (!/^\d{2}:\d{2}$/.test(remindTime)) { toast('请选择推送时间'); $('annivTime').focus(); return; }
-    var yStr = $('annivYear').value.trim();
-    var year = parseInt(yStr, 10);
-    if (!/^(19|20)\d{2}$/.test(yStr) || year < 1900 || year > 2099) {
+    var year = annivYearNumber();
+    if (!year) {
       toast('请填写 1900–2099 的年份'); $('annivYear').focus(); return;
     }
-    var month = parseInt($('annivMonth').value, 10);
-    var day = parseInt($('annivDay').value, 10);
+    var ms = annivMonthState();
+    var month = ms.month;
+    var isLeap = lunar && ms.leap;
+    var day = parseInt($('annivDay').dataset.value, 10);
     if (!month || !day) { toast('请选择月份和日期'); return; }
+    if (lunar && isLeap) {
+      var cachedLeap = Object.prototype.hasOwnProperty.call(state.lunarLeapCache, year) ? state.lunarLeapCache[year] : null;
+      if (cachedLeap !== null && cachedLeap !== month) {
+        setAnnivMonth(month, false);
+        toast('农历 ' + year + ' 年没有闰' + ANNIV_MONTHS[month - 1] + '，请重新选择月份');
+        return;
+      }
+    }
     if (!lunar) {
       var probe = new Date(year, month - 1, day);
       if (probe.getFullYear() !== year || probe.getMonth() !== month - 1 || probe.getDate() !== day) {
@@ -1731,7 +2143,7 @@
       title: title, kind: kind, note: note,
       calendar_type: lunar ? 'lunar' : 'solar',
       date: date,
-      is_leap: lunar && $('annivLeap').checked,
+      is_leap: isLeap,
       remind_time: remindTime, remind_enabled: remindEnabled
     };
     $('annivAdd').disabled = true;
@@ -1743,14 +2155,14 @@
       $('annivTitle').value = '';
       $('annivYear').value = '';
       $('annivLunar').checked = false;
-      $('annivLeap').checked = false;
+      $('annivMonth').dataset.value = '1';
+      $('annivMonth').dataset.leap = '0';
+      $('annivDay').dataset.value = '1';
       $('annivNote').value = '';
       $('annivKind').value = 'anniversary';
       $('annivTime').value = '09:00';
       $('annivRemind').checked = true;
       fillAnnivDateOptions();
-      $('annivMonth').value = '1';
-      $('annivDay').value = '1';
       toast('✅ 已添加纪念日');
       loadAnniversaries();
       if (state.user.is_admin) loadLogs();
@@ -1786,7 +2198,12 @@
     var row = document.createElement('div');
     row.className = 'w-row';
     var input = document.createElement('input');
-    input.type = 'time';
+    input.type = 'text';
+    input.readOnly = true;
+    input.className = 'picker-trigger';
+    input.dataset.picker = 'time';
+    input.placeholder = '选择时间';
+    input.autocomplete = 'off';
     input.value = value || '07:30';
     var rm = document.createElement('button');
     rm.type = 'button';
@@ -1999,12 +2416,28 @@
   $('modalInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); confirmModal(); }
   });
+  $('pickerCancel').addEventListener('click', function () { finishPicker(null); });
+  $('pickerOk').addEventListener('click', confirmPicker);
+  $('pickerClear').addEventListener('click', function () { finishPicker(''); });
+  $('pickerMask').addEventListener('click', function (e) {
+    if (e.target === $('pickerMask')) finishPicker(null);
+  });
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('.picker-trigger') : null;
+    if (!el) return;
+    e.preventDefault();
+    openPickerForElement(el);
+  });
   document.addEventListener('keydown', function (e) {
-    if ($('modalMask').classList.contains('hidden')) return;
-    if (e.key === 'Escape') {
+    if (e.key !== 'Escape') return;
+    if (pickerState) {
       e.preventDefault();
-      closeModal(modalMode === 'prompt' ? null : false);
+      finishPicker(null);
+      return;
     }
+    if ($('modalMask').classList.contains('hidden')) return;
+    e.preventDefault();
+    closeModal(modalMode === 'prompt' ? null : false);
   });
 
   $('todoForm').addEventListener('submit', function (e) { e.preventDefault(); addTodo(); });
@@ -2024,6 +2457,10 @@
 
   $('annivAdd').addEventListener('click', addAnniversary);
   $('annivLunar').addEventListener('change', fillAnnivDateOptions);
+  $('annivYear').addEventListener('input', function () {
+    clampAnnivDay();
+    refreshAnnivLeapHint();
+  });
   fillAnnivDateOptions();
 
   document.querySelectorAll('#historySeg > div').forEach(function (el) {

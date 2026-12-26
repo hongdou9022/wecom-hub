@@ -27,12 +27,17 @@ func TestIndexHTMLUsesCustomModalAndAnniversaryFields(t *testing.T) {
 	}
 	mustContain := []string{
 		`id="modalMask"`,
+		`id="pickerMask"`,
 		`function uiConfirm`,
 		`function uiPrompt`,
+		`data-picker="datetime"`,
+		`data-picker="date"`,
+		`data-picker="time"`,
 		`id="annivYear" type="text" inputmode="numeric"`,
 		`id="annivLunar"`,
 		`id="annivMonth"`,
 		`id="annivDay"`,
+		`id="annivLeapHint"`,
 		`id="annivTime"`,
 		`id="annivRemind"`,
 		`id="todoTime"`,
@@ -44,7 +49,7 @@ func TestIndexHTMLUsesCustomModalAndAnniversaryFields(t *testing.T) {
 			t.Errorf("index.html missing %q", s)
 		}
 	}
-	for _, s := range []string{`向全员推送`, `annivLunarYear`, `annivCalType`} {
+	for _, s := range []string{`向全员推送`, `annivLunarYear`, `annivCalType`, `annivLeapWrap`, `id="annivLeap"`, `type="date"`, `type="time"`, `type="datetime-local"`} {
 		if strings.Contains(html, s) {
 			t.Errorf("index.html should not contain %q", s)
 		}

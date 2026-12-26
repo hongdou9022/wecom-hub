@@ -657,11 +657,44 @@ func TestH5NewFeaturesFlow(t *testing.T) {
 			t.Fatalf("days_until=%v want %d", lunar["days_until"], wantDays)
 		}
 	}
+	// 闰月由年份自动计算：2025 闰六月，选择闰六月时明确记录为闰六月初一
 	status, data, _, _ = e.do("POST", "/h5/api/anniversaries", map[string]any{
-		"title": "错闰月", "kind": "birthday", "calendar_type": "lunar", "date": "2026-06-01", "is_leap": true,
+		"title": "闰月生日", "kind": "birthday", "calendar_type": "lunar", "date": "2025-06-01", "is_leap": true,
 	})
-	if status != 400 || !strings.Contains(asStr(data["error"]), "闰月") {
-		t.Fatalf("bad leap status=%d data=%v", status, data)
+	if status != 200 {
+		t.Fatalf("leap anniv status=%d data=%v", status, data)
+	}
+	leapAnniv := asMap(data["anniversary"])
+	if leapAnniv["lunar_text"] != "农历闰六月初一" || leapAnniv["date"] != "2025-07-25" || leapAnniv["is_leap"] != true {
+		t.Fatalf("leap anniv=%v", leapAnniv)
+	}
+	status, data, _, _ = e.do("POST", "/h5/api/anniversaries", map[string]any{
+		"title": "正常六月生日", "kind": "birthday", "calendar_type": "lunar", "date": "2025-06-01",
+	})
+	if status != 200 {
+		t.Fatalf("normal sixth-month anniv status=%d data=%v", status, data)
+	}
+	normalAnniv := asMap(data["anniversary"])
+	if normalAnniv["lunar_text"] != "农历六月初一" || normalAnniv["date"] != "2025-06-25" || normalAnniv["is_leap"] != false {
+		t.Fatalf("normal sixth-month anniv=%v", normalAnniv)
+	}
+	status, _, _, _ = e.do("POST", "/h5/api/anniversaries", map[string]any{
+		"title": "不存在的闰月", "kind": "birthday", "calendar_type": "lunar", "date": "2026-06-01", "is_leap": true,
+	})
+	if status != 400 {
+		t.Fatalf("invalid leap anniv status=%d", status)
+	}
+	status, data, _, _ = e.do("GET", "/h5/api/lunar/leap-month?year=2025", nil)
+	if status != 200 || int(data["leap_month"].(float64)) != 6 {
+		t.Fatalf("leap-month 2025 status=%d data=%v", status, data)
+	}
+	status, data, _, _ = e.do("GET", "/h5/api/lunar/leap-month?year=2026", nil)
+	if status != 200 || int(data["leap_month"].(float64)) != 0 {
+		t.Fatalf("leap-month 2026 status=%d data=%v", status, data)
+	}
+	status, _, _, _ = e.do("GET", "/h5/api/lunar/leap-month?year=1800", nil)
+	if status != 400 {
+		t.Fatalf("bad leap-month year status=%d", status)
 	}
 	status, _, _, _ = e.do("POST", "/h5/api/anniversaries", map[string]any{"title": "坏时间", "date": today.Format("2006-01-02"), "remind_time": "25:99"})
 	if status != 400 {

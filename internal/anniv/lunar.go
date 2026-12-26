@@ -43,6 +43,15 @@ func yearInfo(year int) (int, bool) {
 	return lunarInfo[year-1900], true
 }
 
+// LunarLeapMonth returns the leap month (1–12) of a lunar year, or 0 if none.
+func LunarLeapMonth(year int) int {
+	info, ok := yearInfo(year)
+	if !ok {
+		return 0
+	}
+	return leapMonthOf(info)
+}
+
 func leapMonthOf(info int) int {
 	m := info % 16
 	if m >= 1 && m <= 12 {
