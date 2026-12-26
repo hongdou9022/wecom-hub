@@ -153,12 +153,12 @@ var schemaStatements = []string{
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		creator TEXT NOT NULL,
 		target_userid TEXT NOT NULL,
-		target_name TEXT NOT NULL,
+		target_name TEXT NOT NULL DEFAULT '',
 		content TEXT NOT NULL,
 		due_at INTEGER NOT NULL,
 		repeat TEXT,
 		chattype TEXT NOT NULL DEFAULT 'single',
-		chatid TEXT,
+		chatid TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL DEFAULT 'pending',
 		retries INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL,
@@ -172,7 +172,7 @@ var schemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS idx_reminders_creator ON reminders(creator)`,
 	`CREATE TABLE IF NOT EXISTS h5_users (
 		userid TEXT PRIMARY KEY,
-		name TEXT,
+		name TEXT NOT NULL DEFAULT '',
 		pin_hash TEXT,
 		pin_salt TEXT,
 		is_admin INTEGER NOT NULL DEFAULT 0,
@@ -182,13 +182,13 @@ var schemaStatements = []string{
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		creator TEXT NOT NULL,
 		title TEXT NOT NULL,
-		assignee_userid TEXT,
-		assignee_name TEXT,
-		due_date TEXT,
-		remind_time TEXT,
-		last_notified TEXT,
+		assignee_userid TEXT NOT NULL DEFAULT '',
+		assignee_name TEXT NOT NULL DEFAULT '',
+		due_date TEXT NOT NULL DEFAULT '',
+		remind_time TEXT NOT NULL DEFAULT '',
+		last_notified TEXT NOT NULL DEFAULT '',
 		done INTEGER NOT NULL DEFAULT 0,
-		done_by TEXT,
+		done_by TEXT NOT NULL DEFAULT '',
 		done_at INTEGER,
 		created_at INTEGER NOT NULL
 	)`,
@@ -201,15 +201,15 @@ var schemaStatements = []string{
 	)`,
 	`CREATE TABLE IF NOT EXISTS settings (
 		key TEXT PRIMARY KEY,
-		value TEXT
+		value TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS anniversaries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title TEXT NOT NULL,
 		date TEXT NOT NULL,
 		kind TEXT NOT NULL DEFAULT 'anniversary',
-		note TEXT,
-		creator TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		creator TEXT NOT NULL DEFAULT '',
 		created_at INTEGER NOT NULL,
 		calendar_type TEXT NOT NULL DEFAULT 'solar',
 		lunar_year INTEGER,
@@ -218,14 +218,14 @@ var schemaStatements = []string{
 		is_leap INTEGER NOT NULL DEFAULT 0,
 		remind_time TEXT NOT NULL DEFAULT '09:00',
 		remind_enabled INTEGER NOT NULL DEFAULT 1,
-		last_notified TEXT
+		last_notified TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS audit_logs (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		ts INTEGER NOT NULL,
-		actor TEXT NOT NULL,
+		actor TEXT NOT NULL DEFAULT '',
 		action TEXT NOT NULL,
-		detail TEXT
+		detail TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS wx_bindings (
 		openid TEXT PRIMARY KEY,
@@ -464,7 +464,7 @@ func (s *Store) AddReminder(p AddReminderParams) (int64, error) {
 	}
 	res, err := s.db.Exec(`INSERT INTO reminders(creator, target_userid, target_name, content, due_at, repeat, chattype, chatid, status, retries, created_at, confirm_token)
 		VALUES(?,?,?,?,?,?,?,?,'pending',0,?,?)`,
-		p.Creator, p.TargetUserID, p.TargetName, p.Content, p.DueAt, nullStr(p.Repeat), p.ChatType, nullStr(p.ChatID), time.Now().Unix(), token)
+		p.Creator, p.TargetUserID, p.TargetName, p.Content, p.DueAt, nullStr(p.Repeat), p.ChatType, p.ChatID, time.Now().Unix(), token)
 	if err != nil {
 		return 0, err
 	}
@@ -876,7 +876,7 @@ func scanTodo(sc interface{ Scan(...any) error }) (*Todo, error) {
 // AddTodo inserts a todo.
 func (s *Store) AddTodo(p AddTodoParams) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO todos(creator, title, assignee_userid, assignee_name, due_date, remind_time, done, created_at)
-		VALUES(?,?,?,?,?,?,0,?)`, p.Creator, p.Title, nullStr(p.AssigneeUserID), nullStr(p.AssigneeName), nullStr(p.DueDate), nullStr(p.RemindTime), time.Now().Unix())
+		VALUES(?,?,?,?,?,?,0,?)`, p.Creator, p.Title, p.AssigneeUserID, p.AssigneeName, p.DueDate, p.RemindTime, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
@@ -922,7 +922,7 @@ func (s *Store) ToggleTodo(id int64, actor string) (*Todo, error) {
 		return nil, nil
 	}
 	if t.Done {
-		if _, err := s.db.Exec(`UPDATE todos SET done=0, done_by=NULL, done_at=NULL WHERE id=?`, id); err != nil {
+		if _, err := s.db.Exec(`UPDATE todos SET done=0, done_by='', done_at=NULL WHERE id=?`, id); err != nil {
 			return nil, err
 		}
 		t.Done = false

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -145,6 +146,92 @@ func TestTodosTemplatesAudit(t *testing.T) {
 	_ = st.SetSetting("weather_time", "08:15")
 	if st.GetSettingOr("weather_time", "") != "08:15" {
 		t.Fatal("setting")
+	}
+}
+
+func TestLegacyPythonSchemaNotNullCompatibility(t *testing.T) {
+	// The production database was created by the Python service, where optional
+	// text columns are NOT NULL DEFAULT '' instead of nullable. Exercise writes
+	// with empty optional fields against that schema shape.
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := []string{
+		`CREATE TABLE reminders (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			creator TEXT NOT NULL,
+			target_userid TEXT NOT NULL,
+			target_name TEXT NOT NULL DEFAULT '',
+			content TEXT NOT NULL,
+			due_at INTEGER NOT NULL,
+			repeat TEXT,
+			chattype TEXT NOT NULL DEFAULT '',
+			chatid TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'pending',
+			retries INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL,
+			sent_at INTEGER,
+			confirm_token TEXT,
+			confirmed_at INTEGER,
+			nagged_at INTEGER,
+			escalated_at INTEGER
+		)`,
+		`CREATE TABLE todos (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			creator TEXT NOT NULL,
+			title TEXT NOT NULL,
+			assignee_userid TEXT NOT NULL DEFAULT '',
+			assignee_name TEXT NOT NULL DEFAULT '',
+			due_date TEXT NOT NULL DEFAULT '',
+			remind_time TEXT NOT NULL DEFAULT '',
+			last_notified TEXT NOT NULL DEFAULT '',
+			done INTEGER NOT NULL DEFAULT 0,
+			done_by TEXT NOT NULL DEFAULT '',
+			done_at INTEGER,
+			created_at INTEGER NOT NULL
+		)`,
+	}
+	for _, stmt := range legacy {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			t.Fatalf("create legacy schema: %v", err)
+		}
+	}
+	db.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+
+	rid, err := st.AddReminder(AddReminderParams{Creator: "a", TargetUserID: "a", TargetName: "甲", Content: "定时提醒", DueAt: time.Now().Unix() + 60})
+	if err != nil {
+		t.Fatalf("AddReminder on legacy schema: %v", err)
+	}
+	r := st.GetReminder(rid)
+	if r == nil || r.ChatID != "" || r.ChatType != "single" {
+		t.Fatalf("reminder=%+v", r)
+	}
+
+	tid, err := st.AddTodo(AddTodoParams{Creator: "a", Title: "未指派待办"})
+	if err != nil {
+		t.Fatalf("AddTodo with empty optional fields on legacy schema: %v", err)
+	}
+	todo := st.GetTodo(tid)
+	if todo == nil || todo.AssigneeUserID != "" || todo.DueDate != "" || todo.RemindTime != "" {
+		t.Fatalf("todo=%+v", todo)
+	}
+	if _, err := st.ToggleTodo(tid, "a"); err != nil {
+		t.Fatalf("complete todo: %v", err)
+	}
+	if _, err := st.ToggleTodo(tid, "a"); err != nil {
+		t.Fatalf("reopen todo on legacy schema: %v", err)
+	}
+	if got := st.GetTodo(tid); got == nil || got.Done || got.DoneBy != "" {
+		t.Fatalf("reopened todo=%+v", got)
 	}
 }
 
