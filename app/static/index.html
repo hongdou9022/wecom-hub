@@ -317,6 +317,43 @@
   .anniv-title { font-size: 15px; font-weight: 700; word-break: break-word; }
   .anniv-meta { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
   .anniv-note { font-size: 12.5px; color: #4b5163; margin-top: 4px; word-break: break-word; }
+  /* 设置页（方案 B：白色顶栏 + 分段切换） */
+  .settings-top { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; background: #fff; margin: 0 -14px 14px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; border-bottom: 1px solid #eef0f5; }
+  .settings-back, .settings-save { border: none; background: none; font-size: 15px; padding: 4px 0; cursor: pointer; font-family: inherit; min-width: 56px; }
+  .settings-back { color: #5b6172; text-align: left; }
+  .settings-save { color: var(--primary); font-weight: 600; text-align: right; }
+  .settings-save.muted { color: #a0a6b8; }
+  .settings-title { font-size: 17px; font-weight: 600; }
+  #settingsSeg { margin-bottom: 14px; }
+  .settings-card { background: #fff; border-radius: 16px; padding: 4px 16px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(20,24,40,.04); }
+  .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 0; }
+  .settings-row > div:first-child { flex: 1; min-width: 0; }
+  .settings-row-title { font-size: 15px; font-weight: 600; color: var(--text); }
+  .settings-row-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .settings-divider { height: 1px; background: #f0f1f6; }
+  .switch { position: relative; display: inline-block; width: 48px; height: 28px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; margin: 0; min-height: 0; }
+  .switch span { position: absolute; inset: 0; background: #d7dbe6; border-radius: 999px; transition: .2s; }
+  .switch span:after { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+  .switch input:checked + span { background: #22c55e; }
+  .switch input:checked + span:after { transform: translateX(20px); }
+  input.brief-time-input { width: 96px; flex: none; margin-top: 0; text-align: center; padding: 8px 26px 8px 8px; min-height: 40px; height: 40px; font-size: 15px; line-height: 22px; background-position: right 8px center; border-radius: 10px; }
+  .settings-group-title { font-size: 12.5px; color: var(--muted); margin: 16px 4px 6px; }
+  .settings-check { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid #f0f1f6; font-size: 15px; cursor: pointer; }
+  .settings-check:last-child { border-bottom: none; }
+  .settings-check input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; min-height: 0; }
+  .settings-check .ck { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #cfd4e0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; flex: none; transition: .15s; }
+  .settings-check input:checked + .ck { background: #22c55e; border-color: #22c55e; }
+  .settings-check input:checked + .ck:after { content: "✓"; font-weight: 700; }
+  .settings-note { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 10px 4px 0; }
+  .settings-dim { opacity: .45; pointer-events: none; }
+  .wx-status-row { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
+  .wx-dot { width: 12px; height: 12px; border-radius: 50%; background: #c9cedb; flex: none; box-shadow: 0 0 0 4px #f0f1f6; }
+  .wx-dot.on { background: #22c55e; box-shadow: 0 0 0 4px #dcfce7; }
+  .wx-info-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f0f1f6; font-size: 13.5px; color: var(--muted); }
+  .wx-info-row:last-child { border-bottom: none; }
+  .wx-info-row b { font-weight: 600; color: var(--text); text-align: right; }
+  .wx-guide-btn { margin-top: 4px; }
   @media (min-width: 560px) {
     .wrap { padding: 0 18px 36px; }
     .hero { margin: 0 -18px 16px; border-radius: 0 0 28px 28px; }
@@ -331,6 +368,7 @@
     <div id="userBar" class="userbar hidden">
       <span class="who">👤 <span id="userName"></span><span id="adminBadge" class="hidden"> · 管理员</span></span>
       <span class="userbar-actions">
+        <button id="settingsBtn" class="linkbtn">设置</button>
         <button id="pinBtn" class="linkbtn">改登录码</button>
         <button id="logoutBtn" class="linkbtn">退出</button>
       </span>
@@ -359,6 +397,76 @@
       <button class="tab" data-tab="history">记录</button>
       <button class="tab hidden" id="adminTabBtn" data-tab="admin">成员</button>
     </nav>
+
+    <section id="settingsView" class="hidden">
+      <div class="settings-top">
+        <button id="settingsBack" class="settings-back" type="button">‹ 返回</button>
+        <div class="settings-title">设置</div>
+        <button id="settingsSave" class="settings-save" type="button">保存</button>
+      </div>
+      <div class="seg seg-row" id="settingsSeg">
+        <div class="on" data-stab="brief">每日简报</div>
+        <div data-stab="wx">公众号绑定</div>
+      </div>
+      <div id="stab-brief">
+        <div class="settings-card">
+          <div class="settings-row">
+            <div>
+              <div class="settings-row-title">每日简报</div>
+              <div class="settings-row-sub">每天通过企业微信推送给你的个人摘要</div>
+            </div>
+            <label class="switch"><input id="briefEnabled" type="checkbox"><span></span></label>
+          </div>
+          <div class="settings-divider"></div>
+          <div class="settings-row" id="briefTimeRow">
+            <div>
+              <div class="settings-row-title">推送时间</div>
+              <div class="settings-row-sub">默认 07:30</div>
+            </div>
+            <input id="briefTime" type="text" readonly class="picker-trigger brief-time-input" data-picker="time" value="07:30" placeholder="选择时间" autocomplete="off">
+          </div>
+        </div>
+        <div class="settings-group-title">推送内容</div>
+        <div class="settings-card" id="briefContentCard">
+          <label class="settings-check">
+            <span>⏰ 今日提醒</span>
+            <input id="briefRem" type="checkbox" checked>
+            <span class="ck"></span>
+          </label>
+          <label class="settings-check">
+            <span>📝 未完成待办（今日/逾期）</span>
+            <input id="briefTodo" type="checkbox" checked>
+            <span class="ck"></span>
+          </label>
+          <label class="settings-check">
+            <span>🎂 今日纪念日</span>
+            <input id="briefAnniv" type="checkbox" checked>
+            <span class="ck"></span>
+          </label>
+        </div>
+        <p class="settings-note">默认关闭。开启后按设定时间通过企业微信自建应用推送；当所选内容为空时当天不推送。完整天气早报仍按天气设置发送。</p>
+      </div>
+      <div id="stab-wx" class="hidden">
+        <div class="settings-card">
+          <div class="wx-status-row">
+            <span id="wxDot" class="wx-dot"></span>
+            <div>
+              <div id="wxStatusTitle" class="settings-row-title">未绑定公众号</div>
+              <div id="wxStatusSub" class="settings-row-sub">绑定后可用公众号对话指令和今日简报</div>
+            </div>
+          </div>
+          <div class="settings-divider"></div>
+          <div class="wx-info-row"><span>绑定成员</span><b id="wxMemberName">—</b></div>
+          <div class="wx-info-row"><span>绑定时间</span><b id="wxBoundAt">—</b></div>
+          <div class="wx-info-row"><span>可用方式</span><b>对话指令 · 今日简报</b></div>
+        </div>
+        <div id="wxGuideBox">
+          <button id="wxGuideBtn" class="primary wx-guide-btn" type="button">打开小云助手公众号</button>
+          <p class="settings-note">在公众号菜单点「小云助手」或「我的绑定」，用当前 H5 登录码登录一次即可完成绑定。</p>
+        </div>
+        <p class="settings-note" id="wxBoundNote">需要解绑时，请管理员在「成员」页操作。公众号不会发送主动通知，提醒仍由企业微信自建应用推送。</p>
+      </div>
+    </section>
 
     <div id="pinCard" class="card hidden">
       <div class="row between">
@@ -675,7 +783,11 @@
     calDays: {},
     calAll: false,
     historyTab: 'history',
-    lunarLeapCache: {}
+    lunarLeapCache: {},
+    settingsTab: 'brief',
+    lastTab: 'send',
+    brief: null,
+    wxBinding: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -1127,6 +1239,10 @@
     show($('loginView'), false);
     show($('appView'), true);
     show($('pinCard'), false);
+    show($('settingsView'), false);
+    var hero = document.querySelector('header.hero');
+    if (hero) show(hero, true);
+    show($('mainTabs'), true);
     $('pinResult').classList.add('hidden');
     showAdminUI(user.is_admin);
     memberOptions($('rTarget'), { includeAll: true, markSelf: true });
@@ -1147,6 +1263,7 @@
       loadAdminUsers();
     }
     switchTab('send');
+    applyInitialView();
   }
 
   function wxLoginNotice() {
@@ -1162,6 +1279,138 @@
     try {
       if (window.history && history.replaceState && /[?&]wx_(bind|error)=/.test(window.location.search)) {
         history.replaceState(null, '', window.location.pathname);
+      }
+    } catch (e) {}
+  }
+
+  // ---------- 设置页（方案 B：每日简报 / 公众号绑定） ----------
+
+  function openSettings(tab) {
+    state.settingsTab = tab === 'wx' ? 'wx' : 'brief';
+    show($('pinCard'), false);
+    show($('settingsView'), true);
+    show($('mainTabs'), false);
+    ['send', 'todo', 'calendar', 'anniv', 'history', 'admin'].forEach(function (n) {
+      show($('tab-' + n), false);
+    });
+    var hero = document.querySelector('header.hero');
+    if (hero) show(hero, false);
+    renderSettingsTab();
+    loadBriefSetting();
+    loadWxBinding();
+    window.scrollTo(0, 0);
+  }
+
+  function closeSettings() {
+    show($('settingsView'), false);
+    var hero = document.querySelector('header.hero');
+    if (hero) show(hero, true);
+    show($('mainTabs'), true);
+    switchTab(state.lastTab || 'send');
+  }
+
+  function renderSettingsTab() {
+    var isWx = state.settingsTab === 'wx';
+    document.querySelectorAll('#settingsSeg > div').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.stab === state.settingsTab);
+    });
+    show($('stab-brief'), !isWx);
+    show($('stab-wx'), isWx);
+    $('settingsSave').classList.toggle('muted', isWx);
+  }
+
+  function applyBriefSetting(data) {
+    state.brief = data;
+    $('briefEnabled').checked = !!data.enabled;
+    $('briefTime').value = data.time || '07:30';
+    $('briefRem').checked = !!data.include_reminders;
+    $('briefTodo').checked = !!data.include_todos;
+    $('briefAnniv').checked = !!data.include_anniversaries;
+    updateBriefUI();
+  }
+
+  function updateBriefUI() {
+    var on = $('briefEnabled').checked;
+    $('briefTimeRow').classList.toggle('settings-dim', !on);
+    $('briefContentCard').classList.toggle('settings-dim', !on);
+  }
+
+  function loadBriefSetting() {
+    api('/h5/api/brief').then(function (data) {
+      applyBriefSetting(data);
+    }).catch(function (e) {
+      if (e.status === 401) { showLogin('登录已过期，请重新登录'); return; }
+      toast(e.message);
+    });
+  }
+
+  function saveBriefSetting() {
+    var payload = {
+      enabled: $('briefEnabled').checked,
+      time: ($('briefTime').value || '07:30').trim().slice(0, 5),
+      include_reminders: $('briefRem').checked,
+      include_todos: $('briefTodo').checked,
+      include_anniversaries: $('briefAnniv').checked
+    };
+    if (payload.enabled && !payload.include_reminders && !payload.include_todos && !payload.include_anniversaries) {
+      toast('开启每日简报时至少选择一项推送内容');
+      return;
+    }
+    $('settingsSave').disabled = true;
+    api('/h5/api/brief', { method: 'POST', body: JSON.stringify(payload) })
+      .then(function (data) {
+        $('settingsSave').disabled = false;
+        applyBriefSetting(data);
+        toast(data.enabled ? '每日简报已开启' : '每日简报已关闭');
+        if (state.user && state.user.is_admin) loadLogs();
+      })
+      .catch(function (e) {
+        $('settingsSave').disabled = false;
+        if (e.status === 401) { showLogin('登录已过期，请重新登录'); return; }
+        toast(e.message);
+      });
+  }
+
+  function renderWxBinding(data) {
+    state.wxBinding = data;
+    var bound = !!data.bound;
+    $('wxDot').classList.toggle('on', bound);
+    $('wxStatusTitle').textContent = bound ? '公众号已绑定' : '未绑定公众号';
+    $('wxStatusSub').textContent = bound ? '已开启公众号自动登录，可使用对话指令和今日简报' : '绑定后可用公众号对话指令和今日简报';
+    $('wxMemberName').textContent = data.member_name || (state.user && state.user.name) || '—';
+    $('wxBoundAt').textContent = bound ? (data.bound_at_text || '已绑定') : '—';
+    show($('wxGuideBox'), !bound);
+    $('wxBoundNote').textContent = bound
+      ? '需要解绑时，请管理员在「成员」页操作。公众号不会发送主动通知，提醒仍由企业微信自建应用推送。'
+      : '未绑定时，公众号只回复绑定引导，不会执行指令。提醒仍由企业微信自建应用推送。';
+  }
+
+  function loadWxBinding() {
+    api('/h5/api/me/wx').then(function (data) {
+      renderWxBinding(data);
+    }).catch(function (e) {
+      if (e.status === 401) { showLogin('登录已过期，请重新登录'); return; }
+    });
+  }
+
+  function showWxGuide() {
+    openModal({
+      mode: 'confirm',
+      title: '打开小云助手公众号',
+      message: '请在微信中打开「小云助手」测试公众号，点击菜单「小云助手」或「我的绑定」，用当前 H5 登录码登录一次即可完成绑定。绑定后回到这里可查看状态。',
+      okText: '知道了',
+      cancelText: '关闭'
+    });
+  }
+
+  function applyInitialView() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      if (q.get('view') === 'settings') {
+        openSettings(q.get('tab') === 'wx' ? 'wx' : 'brief');
+        if (window.history && history.replaceState) {
+          history.replaceState(null, '', window.location.pathname);
+        }
       }
     } catch (e) {}
   }
@@ -1804,7 +2053,7 @@
         if (u.wx_bound) {
           var wb = document.createElement('span');
           wb.className = 'badge';
-          wb.textContent = '已绑微信';
+          wb.textContent = '公众号已绑定';
           wb.style.marginLeft = '4px';
           nm.appendChild(wb);
         }
@@ -1828,7 +2077,7 @@
         if (u.wx_bound) {
           var unbtn = document.createElement('button');
           unbtn.className = 'smallbtn plain';
-          unbtn.textContent = '解绑微信';
+          unbtn.textContent = '解绑';
           unbtn.onclick = function () { unbindWX(u); };
           actions.appendChild(unbtn);
         }
@@ -1883,12 +2132,12 @@
   }
 
   function unbindWX(u) {
-    uiConfirm('解绑 ' + u.name + ' 的微信自动登录？解绑后该微信下次打开需要重新输入登录码绑定。', {
-      title: '解绑微信', okText: '解绑', danger: true
+    uiConfirm('解绑 ' + u.name + ' 的公众号绑定？解绑后该微信下次打开需要重新输入登录码绑定，公众号指令也会提示先绑定。', {
+      title: '解绑公众号', okText: '解绑', danger: true
     }).then(function (ok) {
       if (!ok) return;
       api('/h5/api/admin/users/' + encodeURIComponent(u.userid) + '/wx/unbind', { method: 'POST', body: '{}' })
-        .then(function () { toast('已解绑微信'); loadAdminUsers(); loadLogs(); })
+        .then(function () { toast('已解绑公众号'); loadAdminUsers(); loadLogs(); })
         .catch(function (e) { toast(e.message); });
     });
   }
@@ -2332,6 +2581,11 @@
   // ---------- Tab 切换 ----------
 
   function switchTab(name) {
+    show($('settingsView'), false);
+    show($('mainTabs'), true);
+    var hero = document.querySelector('header.hero');
+    if (hero) show(hero, true);
+    state.lastTab = name;
     document.querySelectorAll('#mainTabs .tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === name);
     });
@@ -2359,6 +2613,20 @@
   $('pinBtn').addEventListener('click', function () { togglePinCard(); });
   $('pinClose').addEventListener('click', function () { togglePinCard(false); });
   $('pinSave').addEventListener('click', saveOwnPin);
+  $('settingsBtn').addEventListener('click', function () { openSettings('brief'); });
+  $('settingsBack').addEventListener('click', closeSettings);
+  $('settingsSave').addEventListener('click', function () {
+    if (state.settingsTab === 'wx') { toast('公众号绑定无需保存'); return; }
+    saveBriefSetting();
+  });
+  document.querySelectorAll('#settingsSeg > div').forEach(function (el) {
+    el.addEventListener('click', function () {
+      state.settingsTab = el.dataset.stab === 'wx' ? 'wx' : 'brief';
+      renderSettingsTab();
+    });
+  });
+  $('briefEnabled').addEventListener('change', updateBriefUI);
+  $('wxGuideBtn').addEventListener('click', showWxGuide);
 
   $('quickNow').addEventListener('click', function () {
     state.sendMode = 'now';

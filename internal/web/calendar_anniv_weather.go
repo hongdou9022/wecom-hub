@@ -611,12 +611,14 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 	wxBound := s.Store.ListWXBoundUsers()
 	out := make([]map[string]any, 0, len(rows))
 	for _, u := range rows {
+		boundAt, _ := s.Store.GetWXBinding(u.UserID)
 		out = append(out, map[string]any{
-			"userid":   u.UserID,
-			"name":     u.Name,
-			"has_pin":  u.PinHash != "",
-			"is_admin": u.IsAdmin,
-			"wx_bound": wxBound[u.UserID],
+			"userid":      u.UserID,
+			"name":        u.Name,
+			"has_pin":     u.PinHash != "",
+			"is_admin":    u.IsAdmin,
+			"wx_bound":    wxBound[u.UserID],
+			"wx_bound_at": boundAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "users": out})

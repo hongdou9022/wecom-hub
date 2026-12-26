@@ -47,9 +47,10 @@ type Config struct {
 	WeatherEnabled   bool
 	LogLevel         string
 
-	// WeChat Official Account interface test account (H5 menu entry only).
+	// WeChat Official Account interface test account.
 	WXMPAppID     string
 	WXMPAppSecret string
+	WXMPToken     string
 	WXMPMenuURL   string
 	WXMPMenuName  string
 	WXMPMenuForce bool
@@ -123,6 +124,7 @@ func LoadFrom(env map[string]string) Config {
 		LogLevel:         str("LOG_LEVEL", "INFO"),
 		WXMPAppID:        str("WXMP_APPID", ""),
 		WXMPAppSecret:    str("WXMP_APPSECRET", ""),
+		WXMPToken:        str("WXMP_TOKEN", ""),
 		WXMPMenuURL:      strings.TrimSpace(env["WXMP_MENU_URL"]),
 		WXMPMenuName:     str("WXMP_MENU_NAME", "小云助手"),
 		WXMPMenuForce:    boolean("WXMP_MENU_FORCE", false),

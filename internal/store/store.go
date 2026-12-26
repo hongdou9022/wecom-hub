@@ -833,6 +833,20 @@ func (s *Store) UnbindWXByOpenID(openid string) bool {
 	return n > 0
 }
 
+// GetWXBinding returns the latest WeChat binding time for a user.
+func (s *Store) GetWXBinding(userid string) (int64, bool) {
+	userid = strings.TrimSpace(userid)
+	if userid == "" {
+		return 0, false
+	}
+	var boundAt sql.NullInt64
+	err := s.db.QueryRow(`SELECT bound_at FROM wx_bindings WHERE userid=? ORDER BY bound_at DESC LIMIT 1`, userid).Scan(&boundAt)
+	if err != nil {
+		return 0, false
+	}
+	return boundAt.Int64, true
+}
+
 // ListWXBoundUsers returns the set of userids that have a WeChat binding.
 func (s *Store) ListWXBoundUsers() map[string]bool {
 	out := map[string]bool{}

@@ -526,16 +526,31 @@ func TestH5NewFeaturesFlow(t *testing.T) {
 	}
 	e.clearCookies()
 	status, _, body, _ := e.do("GET", "/c/"+token, nil)
-	if status != 200 || !strings.Contains(body, "已确认完成") || e.st.GetReminder(rid2).ConfirmedAt == 0 {
-		t.Fatalf("confirm page status=%d body=%s", status, body)
+	if status != 200 || !strings.Contains(body, "确认收到") || !strings.Contains(body, "稍后 10 分钟") || !strings.Contains(body, "稍后 1 小时") {
+		t.Fatalf("receipt page status=%d body=%s", status, body)
+	}
+	if e.st.GetReminder(rid2).ConfirmedAt != 0 {
+		t.Fatalf("GET receipt page must not auto-confirm: %+v", e.st.GetReminder(rid2))
+	}
+	status, data, raw, _ = e.do("POST", "/c/"+token+"/confirm", map[string]any{})
+	if status != 200 || data["ok"] != true || data["already"] == true || e.st.GetReminder(rid2).ConfirmedAt == 0 {
+		t.Fatalf("confirm POST status=%d raw=%s row=%+v", status, raw, e.st.GetReminder(rid2))
 	}
 	status, _, body, _ = e.do("GET", "/c/"+token, nil)
 	if status != 200 || !strings.Contains(body, "已经确认过啦") {
 		t.Fatalf("confirm page2 status=%d body=%s", status, body)
 	}
+	status, data, raw, _ = e.do("POST", "/c/"+token+"/confirm", map[string]any{})
+	if status != 200 || data["ok"] != true || data["already"] != true {
+		t.Fatalf("confirm POST again status=%d raw=%s", status, raw)
+	}
 	status, _, _, _ = e.do("GET", "/c/not-a-token", nil)
 	if status != 404 {
 		t.Fatalf("bad token status=%d", status)
+	}
+	status, _, _, _ = e.do("POST", "/c/not-a-token/confirm", map[string]any{})
+	if status != 404 {
+		t.Fatalf("bad token confirm status=%d", status)
 	}
 	e.setToken(adminToken)
 

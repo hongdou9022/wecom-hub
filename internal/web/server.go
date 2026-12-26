@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log"
 	"math"
@@ -40,7 +39,12 @@ var ActionLabels = map[string]string{
 	"reminder_pause":     "暂停提醒",
 	"reminder_resume":    "恢复提醒",
 	"reminder_sent":      "发送提醒",
+	"reminder_confirm":   "确认提醒",
 	"reminder_escalated": "未确认通知",
+	"brief_sent":         "每日简报",
+	"brief_update":       "每日简报设置",
+	"wxmp_bind":          "公众号绑定",
+	"wxmp_unbind":        "公众号解绑",
 	"broadcast":          "全员通报",
 	"send_immediate":     "即时消息",
 	"todo_add":           "添加待办",
@@ -80,11 +84,14 @@ type Server struct {
 
 // New creates a web server and registers all routes.
 func New(cfg config.Config, h *hub.Hub) *Server {
+	wxmp := portal.NewService(cfg.WXMPAppID, cfg.WXMPAppSecret, cfg.WXMPMenuURL, cfg.WXMPMenuName)
+	wxmp.H5BaseURL = cfg.H5BaseURL
+	wxmp.Token = cfg.WXMPToken
 	s := &Server{
 		Cfg:    cfg,
 		Hub:    h,
 		Store:  h.Store,
-		WXMP:   portal.NewService(cfg.WXMPAppID, cfg.WXMPAppSecret, cfg.WXMPMenuURL, cfg.WXMPMenuName),
+		WXMP:   wxmp,
 		Secret: auth.SessionSecret(cfg.H5SessionSecret, cfg.APIKey),
 		mux:    http.NewServeMux(),
 		fails:  map[string]*loginState{},
@@ -101,6 +108,8 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("GET /{$}", s.index)
 	m.HandleFunc("GET /favicon.ico", s.favicon)
 	m.HandleFunc("GET /c/{token}", s.confirmPage)
+	m.HandleFunc("POST /c/{token}/confirm", s.confirmReceipt)
+	m.HandleFunc("POST /c/{token}/snooze", s.snoozeReceipt)
 
 	m.HandleFunc("GET /healthz", s.healthz)
 	m.HandleFunc("POST /api/broadcast", s.apiBroadcast)
@@ -113,6 +122,12 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("GET /h5/api/session", s.sessionInfo)
 	m.HandleFunc("GET /wx/oauth", s.wxOAuthStart)
 	m.HandleFunc("GET /wx/callback", s.wxOAuthCallback)
+	m.HandleFunc("GET /wx/mp/callback", s.wxMPVerify)
+	m.HandleFunc("POST /wx/mp/callback", s.wxMPMessage)
+
+	m.HandleFunc("GET /h5/api/brief", s.getBriefSetting)
+	m.HandleFunc("POST /h5/api/brief", s.saveBriefSetting)
+	m.HandleFunc("GET /h5/api/me/wx", s.getMyWXBinding)
 
 	m.HandleFunc("GET /h5/api/reminders", s.listReminders)
 	m.HandleFunc("POST /h5/api/reminders", s.createReminder)
@@ -371,63 +386,6 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) favicon(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func confirmPageHTML(title, message, detail string, ok bool) string {
-	color := "#e5484d"
-	icon := "⚠️"
-	if ok {
-		color = "#12a150"
-		icon = "✅"
-	}
-	detailHTML := ""
-	if detail != "" {
-		detailHTML = `<div class="detail">` + html.EscapeString(detail) + `</div>`
-	}
-	return fmt.Sprintf(`<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%s</title>
-<style>
-  body{margin:0;padding:0;background:#f3f4f8;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2430;}
-  .wrap{max-width:420px;margin:0 auto;padding:80px 20px 20px;text-align:center;}
-  .card{background:#fff;border-radius:18px;padding:30px 22px;box-shadow:0 4px 18px rgba(20,24,40,.06);}
-  .icon{font-size:46px;line-height:1;}
-  h1{font-size:20px;margin:14px 0 8px;color:%s;}
-  p{font-size:14px;color:#7a8194;line-height:1.6;margin:6px 0;word-break:break-word;}
-  .detail{margin-top:14px;background:#f7f8fc;border-radius:12px;padding:12px;font-size:14px;color:#1f2430;}
-</style></head><body><div class="wrap"><div class="card">
-<div class="icon">%s</div><h1>%s</h1><p>%s</p>
-%s
-</div></div></body></html>`, html.EscapeString(title), color, icon, html.EscapeString(title), html.EscapeString(message), detailHTML)
-}
-
-func (s *Server) confirmPage(w http.ResponseWriter, r *http.Request) {
-	token := strings.TrimSpace(r.PathValue("token"))
-	var row *store.Reminder
-	if token != "" {
-		row, _ = s.Store.GetByConfirmToken(token)
-	}
-	writeHTML := func(status int, page string) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, page)
-	}
-	if row == nil {
-		writeHTML(http.StatusNotFound, confirmPageHTML("链接无效", "没找到对应的提醒，可能链接不完整。", "", false))
-		return
-	}
-	if row.Status != "sent" {
-		writeHTML(http.StatusBadRequest, confirmPageHTML("提醒还未发送", "这条提醒尚未发出，暂时不用确认。", row.Content, false))
-		return
-	}
-	if row.ConfirmedAt != 0 {
-		when := s.Hub.FmtLocal(row.ConfirmedAt)
-		writeHTML(http.StatusOK, confirmPageHTML("已经确认过啦", "确认时间："+when, row.Content, true))
-		return
-	}
-	s.Store.MarkConfirmed(row.ID, time.Now().Unix())
-	writeHTML(http.StatusOK, confirmPageHTML("已确认完成", "已记录你的确认，感谢反馈！", row.Content, true))
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {

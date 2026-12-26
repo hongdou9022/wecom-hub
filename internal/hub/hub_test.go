@@ -504,7 +504,7 @@ func TestMessageCardLayoutAndWeatherDigest(t *testing.T) {
 			creatorMsg = m[1]
 		}
 	}
-	if !strings.HasPrefix(targetMsg, "⏰ 定时提醒\n━━━━━━━━━━━━━━\n吃药\n") || !strings.Contains(targetMsg, "✅ 完成后请点下方链接确认") {
+	if !strings.HasPrefix(targetMsg, "⏰ 定时提醒\n━━━━━━━━━━━━━━\n吃药\n") || !strings.Contains(targetMsg, "✅ 点开链接确认收到 / 稍后提醒") {
 		t.Fatalf("target msg=%q", targetMsg)
 	}
 	token := e.st.GetReminder(rid).ConfirmToken

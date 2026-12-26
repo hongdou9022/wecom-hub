@@ -3,7 +3,9 @@ package portal
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,12 +67,14 @@ func (s *Service) ExchangeCode(ctx context.Context, code string) (string, error)
 	return openid, nil
 }
 
-// Service manages the WeChat test official account custom menu (H5 entry only).
+// Service manages the WeChat test official account menu, OAuth, callback signature and replies.
 type Service struct {
 	AppID     string
 	AppSecret string
 	MenuURL   string
 	MenuName  string
+	H5BaseURL string
+	Token     string
 	BaseURL   string
 	HTTP      *http.Client
 
@@ -204,6 +209,7 @@ func (s *Service) getToken(ctx context.Context, force bool) (string, error) {
 }
 
 // BuildMenu builds the menu JSON payload and validates name/URL.
+// When H5BaseURL is set, the menu has three entries: open panel, today's brief, and my binding.
 func (s *Service) BuildMenu() (map[string]any, []byte, error) {
 	name := strings.TrimSpace(s.MenuName)
 	if name == "" {
@@ -216,16 +222,88 @@ func (s *Service) BuildMenu() (map[string]any, []byte, error) {
 	if !strings.HasPrefix(menuURL, "http://") && !strings.HasPrefix(menuURL, "https://") {
 		return nil, nil, fmt.Errorf("WXMP_MENU_URL 必须以 http:// 或 https:// 开头")
 	}
-	payload := map[string]any{
-		"button": []any{
-			map[string]any{"type": "view", "name": name, "url": menuURL},
-		},
+	buttons := []any{
+		map[string]any{"type": "view", "name": name, "url": menuURL},
 	}
+	if base := strings.TrimRight(strings.TrimSpace(s.H5BaseURL), "/"); base != "" {
+		if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+			return nil, nil, fmt.Errorf("H5_BASE_URL 必须以 http:// 或 https:// 开头")
+		}
+		bindURL := base + "/wx/oauth?next=" + url.QueryEscape("/?view=settings&tab=wx")
+		buttons = []any{
+			map[string]any{"type": "view", "name": name, "url": menuURL},
+			map[string]any{"type": "click", "name": "今日简报", "key": "TODAY_BRIEF"},
+			map[string]any{"type": "view", "name": "我的绑定", "url": bindURL},
+		}
+	}
+	payload := map[string]any{"button": buttons}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, nil, err
 	}
 	return payload, raw, nil
+}
+
+// CallbackReady reports whether callback signature verification is usable.
+func (s *Service) CallbackReady() bool {
+	return s != nil && strings.TrimSpace(s.Token) != ""
+}
+
+// VerifySignature checks WeChat's sha1(token, timestamp, nonce) signature.
+func (s *Service) VerifySignature(signature, timestamp, nonce string) bool {
+	token := strings.TrimSpace(s.Token)
+	signature = strings.ToLower(strings.TrimSpace(signature))
+	if token == "" || signature == "" {
+		return false
+	}
+	parts := []string{token, strings.TrimSpace(timestamp), strings.TrimSpace(nonce)}
+	sort.Strings(parts)
+	sum := sha1.Sum([]byte(strings.Join(parts, "")))
+	want := hex.EncodeToString(sum[:])
+	if len(want) != len(signature) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(signature)) == 1
+}
+
+// SendCustomText sends a customer-service text reply inside WeChat's 48-hour interaction window.
+// It is only used to complete a user-initiated command (for example weather lookup), never for proactive notifications.
+func (s *Service) SendCustomText(ctx context.Context, openid, content string) error {
+	openid = strings.TrimSpace(openid)
+	content = strings.TrimSpace(content)
+	if openid == "" || content == "" {
+		return fmt.Errorf("客服消息参数为空")
+	}
+	payload := map[string]any{
+		"touser":  openid,
+		"msgtype": "text",
+		"text":    map[string]any{"content": content},
+	}
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		token, err := s.getToken(ctx, attempt > 0)
+		if err != nil {
+			return err
+		}
+		params := url.Values{}
+		params.Set("access_token", token)
+		data, err := s.doJSON(ctx, http.MethodPost, s.BaseURL+"/cgi-bin/message/custom/send?"+params.Encode(), payload)
+		if err != nil {
+			return err
+		}
+		code := toInt(data["errcode"])
+		if code == 0 {
+			return nil
+		}
+		lastErr = fmt.Errorf("发送公众号客服消息失败: errcode=%d errmsg=%s", code, toStr(data["errmsg"]))
+		if code != 40001 && code != 40014 && code != 42001 {
+			break
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("发送公众号客服消息失败")
+	}
+	return lastErr
 }
 
 // SyncMenu creates/updates the test account custom menu. It skips API calls when the signature is unchanged.

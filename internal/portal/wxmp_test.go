@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -32,6 +33,32 @@ func TestBuildMenuValidation(t *testing.T) {
 	}
 	if _, _, err := NewService("a", "s", "https://example.test/", "五个字的名称").BuildMenu(); err == nil {
 		t.Fatal("long name should fail")
+	}
+}
+
+func TestBuildMenuThreeItemsWithH5Base(t *testing.T) {
+	s := NewService("appid", "secret", "https://example.test/wx/oauth", "小云助手")
+	s.H5BaseURL = "https://h5.example.test"
+	payload, _, err := s.BuildMenu()
+	if err != nil {
+		t.Fatal(err)
+	}
+	btns := payload["button"].([]any)
+	if len(btns) != 3 {
+		t.Fatalf("buttons=%v", btns)
+	}
+	b0 := btns[0].(map[string]any)
+	b1 := btns[1].(map[string]any)
+	b2 := btns[2].(map[string]any)
+	if b0["type"] != "view" || b0["name"] != "小云助手" || b0["url"] != "https://example.test/wx/oauth" {
+		t.Fatalf("b0=%v", b0)
+	}
+	if b1["type"] != "click" || b1["name"] != "今日简报" || b1["key"] != "TODAY_BRIEF" {
+		t.Fatalf("b1=%v", b1)
+	}
+	wantBind := "https://h5.example.test/wx/oauth?next=" + url.QueryEscape("/?view=settings&tab=wx")
+	if b2["type"] != "view" || b2["name"] != "我的绑定" || b2["url"] != wantBind {
+		t.Fatalf("b2=%v want=%s", b2, wantBind)
 	}
 }
 

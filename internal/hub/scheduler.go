@@ -103,6 +103,7 @@ func (h *Hub) SchedulerLoop(ctx context.Context) {
 		run("处理到期提醒失败", h.ProcessDue)
 		run("处理回执催办失败", h.ProcessFollowups)
 		run("处理天气早报失败", h.ProcessWeather)
+		run("处理每日简报失败", h.ProcessDailyBrief)
 		run("处理纪念日提醒失败", h.ProcessAnniversaries)
 		run("处理待办提醒失败", h.ProcessTodos)
 		TouchHeartbeat()
@@ -134,7 +135,7 @@ func (h *Hub) ProcessDue(ctx context.Context) {
 			if link := h.ConfirmLink(&row); link != "" {
 				content = strings.Join([]string{
 					title, Rule, row.Content, "", meta, Rule,
-					"✅ 完成后请点下方链接确认", link,
+					"✅ 点开链接确认收到 / 稍后提醒", link,
 				}, "\n")
 			}
 		}
@@ -185,7 +186,7 @@ func (h *Hub) ProcessFollowups(ctx context.Context) {
 		var text string
 		if link != "" {
 			text = strings.Join([]string{
-				"⏰ 提醒还没确认", Rule, row.Content, "", "✅ 完成后请点下方链接确认", link,
+				"⏰ 提醒还没确认", Rule, row.Content, "", "✅ 点开链接确认收到 / 稍后提醒", link,
 			}, "\n")
 		} else {
 			text = FormatCard("⏰ 提醒还没确认", row.Content, "发「稍后 10分钟」可再次提醒")

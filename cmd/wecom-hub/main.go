@@ -136,6 +136,8 @@ func main() {
 	// 微信测试公众号自定义菜单（仅作为 H5 入口）：配置齐全时异步同步，失败不阻塞主服务。
 	if cfg.WXMPReady() {
 		svc := portal.NewService(cfg.WXMPAppID, cfg.WXMPAppSecret, cfg.WXMPMenuURL, cfg.WXMPMenuName)
+		svc.H5BaseURL = cfg.H5BaseURL
+		svc.Token = cfg.WXMPToken
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
