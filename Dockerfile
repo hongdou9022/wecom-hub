@@ -1,28 +1,31 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    TZ=Asia/Shanghai \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+FROM golang:1.26-alpine AS build
 
-WORKDIR /app
+ENV CGO_ENABLED=0 \
+    GOTOOLCHAIN=auto
 
-RUN groupadd --system --gid 10001 appuser \
-    && useradd --system --uid 10001 --gid appuser --create-home appuser \
-    && mkdir -p /data \
-    && chown appuser:appuser /data
+WORKDIR /src
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY go.mod go.sum ./
+RUN go mod download
 
-COPY app ./app
+COPY . .
 
-USER appuser
+RUN go build -trimpath -ldflags="-s -w" -o /out/wecom-hub ./cmd/wecom-hub \
+    && mkdir -p /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+ENV TZ=Asia/Shanghai
+
+COPY --from=build /out/wecom-hub /usr/local/bin/wecom-hub
+COPY --from=build --chown=65532:65532 /out/data /data
+
 VOLUME ["/data"]
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/heartbeat') < 45 else 1)"
+    CMD ["/usr/local/bin/wecom-hub", "healthcheck"]
 
-CMD ["python", "-m", "app.main"]
+ENTRYPOINT ["/usr/local/bin/wecom-hub"]

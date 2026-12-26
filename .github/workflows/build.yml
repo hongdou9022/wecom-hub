@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, go-rewrite]
   workflow_dispatch: {}
 
 permissions:
@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -q
+          go-version-file: go.mod
+          cache: true
+      - run: go test ./...
 
   build:
     needs: test
@@ -46,6 +46,6 @@ jobs:
           platforms: linux/amd64
           push: true
           provenance: false
-          tags: ${{ env.IMAGE }}:latest
+          tags: ${{ env.IMAGE }}:${{ github.ref == 'refs/heads/main' && 'latest' || 'go-test' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

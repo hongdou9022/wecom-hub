@@ -17,7 +17,7 @@
 - 💬 **对话应答**：帮助、我是谁、提醒列表、取消提醒、`/data/faq.json` 关键词自动回复
 - 📱 **H5 家庭面板**：手机浏览器 / 微信内打开即可用；**轻卡片流 + 首页大按钮**设计；每位成员有**独立登录码**（PBKDF2 加盐存储），提醒 / 历史 / 待办按权限隔离，管理员可查看全部
 - 🔌 **本地 HTTP 接口**：`/healthz`、`/api/broadcast`、`/api/send`（仅绑定 127.0.0.1）
-- 🐳 **单容器部署**：GitHub Actions 自动构建并推送 `ghcr.io/hongdou9022/wecom-hub:latest`，服务器只负责拉镜像运行；不需要公网回调地址、域名备案或开放入站端口 —— 只需能出站访问企业微信与和风天气
+- 🐳 **单容器部署（Go 版）**：Go 1.26 编写（静态编译 + 内置 SQLite），Docker 多阶段构建产出轻量镜像（distroless static，非 root 运行）；GitHub Actions 自动测试、构建并推送 `ghcr.io/hongdou9022/wecom-hub`，服务器只负责拉镜像运行；不需要公网回调地址、域名备案或开放入站端口 —— 只需能出站访问企业微信、和风天气与微信接口
 
 > 未认证企业微信同样可用：成员上限 100 人（可使用人数），自建应用每天 2 万人次消息额度。
 
@@ -35,10 +35,11 @@
 
 - 长连接由容器主动外连 `wss://openws.work.weixin.qq.com:443`，**不用公网 IP、不用回调 URL、不用可信 IP**。
 - 主动推送走自建应用 `https://qyapi.weixin.qq.com`（出站 443），需要把服务器出口 IP 加入应用的「企业可信 IP」。
+- 微信测试公众号（接口测试号）只提供**自定义菜单入口**，点开后在微信内置浏览器里打开 H5 面板；通知仍走企业微信，不依赖公众号模板消息，也不需要配置服务器回调 URL。
 
 ## 快速开始（Docker Compose，预编译镜像）
 
-镜像由 GitHub Actions 在 `push main` 时自动测试、构建并推送到 GHCR：
+镜像由 GitHub Actions 在 `push main` 时自动测试、构建并推送到 GHCR（`:latest`）；`push go-rewrite` 分支同样运行测试并推送 `:go-test` 验证镜像，不影响线上 `:latest`。
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/hongdou9022/wecom-hub/main/docker-compose.yml
@@ -90,6 +91,10 @@ docker compose up -d
 | `QWEATHER_CITY` / `QWEATHER_CITY_NAME` | | 默认 `101010100` / `北京`；仅首次初始化用，之后以 H5 管理员设置的多城市列表为准（支持区县，保存时自动查询城市 ID） |
 | `WEATHER_TIMES` / `WEATHER_TIME` / `WEATHER_ENABLED` | | 首次初始化的发送时间（如 `07:30,21:00`，默认 `07:30`）与开关（默认 `false`）；之后以 H5 管理员设置为准 |
 | `FAQ_PATH` | | 默认 `/data/faq.json`，关键词自动回复配置，格式见 `examples/faq.json` |
+| `WXMP_APPID` / `WXMP_APPSECRET` | | 微信测试公众号（接口测试号）的 AppID / AppSecret；仅用于同步自定义菜单入口，留空则跳过 |
+| `WXMP_MENU_URL` | | 菜单 `view` 打开的面板地址；不填默认使用 `H5_BASE_URL` |
+| `WXMP_MENU_NAME` | | 菜单名称，默认 `小云助手`（最多 4 个汉字，微信限制） |
+| `WXMP_MENU_FORCE` | | 默认 `false`；菜单内容未变时启动自动跳过同步，设为 `true` 强制重新创建一次 |
 
 ### 企业微信后台要做的配置
 
@@ -100,11 +105,21 @@ docker compose up -d
 
 > 同一个机器人同一时间只能有一条长连接，请保持**单实例**运行（`docker compose` 默认 1 个副本即可）。
 
+### 微信测试公众号入口（可选）
+
+如果想让家人直接在自己的微信里点菜单打开小云助手 H5 面板：
+
+1. 打开微信公众平台「接口测试号申请」页面，扫码获得测试号 `appid` 和 `appsecret`，填入 `.env` 的 `WXMP_APPID` / `WXMP_APPSECRET`（`WXMP_MENU_URL` 默认用 `H5_BASE_URL`）。
+2. 容器启动后会自动调用 `/cgi-bin/menu/create` 创建菜单：底部一个「小云助手」菜单，类型 `view`，直接打开 `H5_BASE_URL`（第一版不做网页授权自动登录，进入后仍用成员自己的「我是谁 + 个人登录码」登录）。
+3. 在测试号后台让需要使用的家人扫码关注测试号，即可在公众号会话底部看到菜单。
+4. 需要重新创建菜单（例如修改了菜单名或地址）时，菜单签名变化会自动同步；怀疑被微信侧覆盖时可设 `WXMP_MENU_FORCE=true` 重启一次，再改回 `false`。
+5. 测试公众号仅作为 H5 入口：**所有通知、提醒仍通过企业微信机器人/自建应用发出**；测试号不需要配置服务器 URL/Token，也不处理用户发来的消息。未配置 `WXMP_*` 时该功能完全禁用，不影响原有运行。
+
 ## H5 家庭面板
 
 同一容器同时提供 H5 面板和后端接口，Caddy/Nginx 把域名反代到 `127.0.0.1:18080` 即可（如 `xyzs.862863.xyz`）：
 
-- `/`：手机端单页，采用「轻卡片流 + 首页大按钮」布局，五个页签：**发送 / 待办 / 日历 / 记录 / 成员**（成员页仅管理员）；无外部 CDN 依赖
+- `/`：手机端单页，采用「轻卡片流 + 首页大按钮」布局，六个页签：**发送 / 待办 / 日历 / 纪念日 / 记录 / 成员**（成员页仅管理员）；无外部 CDN 依赖
 - **首页大按钮**：📤 立即发送（选人 / 全员，马上送达）、✅ 记待办
 - **发送页**：提醒 / 全员通知 切换、立即 / 定时 切换、对象（含全员）、时间、重复（不重复/每天/每周/每月/工作日）；常用模板一键填入；待提醒卡片支持「稍后 / 编辑 / 暂停 / 恢复 / 取消」
 - **待办页**：共享待办清单，可指派成员、设日期与提醒时间、勾选完成、删除；日期+时间到点后按指派情况推送提醒
@@ -180,14 +195,16 @@ docker run --rm -v wecom-hub_wecom_hub_data:/data -v "$PWD":/backup alpine \
 
 ## 本地开发
 
+需要 Go 1.26+（`go.mod` 指定 `go 1.26.8`）：
+
 ```bash
-python -m venv .venv
-. .venv/bin/activate    # Windows: .venv\Scripts\activate
-pip install -r requirements.txt pytest
-python -m pytest -q
-cp .env.example .env    # 填凭据后
-python -m app.main
+go test ./...                                      # 运行全部 Go 测试
+go build -o wecom-hub ./cmd/wecom-hub              # 本地编译器
+# 或直接构建容器镜像（推荐，与线上一致）
+docker build -t wecom-hub:local .
 ```
+
+本地直接运行时注意默认 `DB_PATH=/data/wecom-hub.db`、`FAQ_PATH=/data/faq.json` 是容器内路径，可临时覆盖：`DB_PATH=./wecom-hub.db FAQ_PATH=./examples/faq.json ./wecom-hub`（仅开发调试用，线上仍以 Docker 容器运行）。
 
 ## 限制与注意事项
 
