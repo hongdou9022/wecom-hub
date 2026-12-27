@@ -219,14 +219,21 @@ func TestWXMPCallbackVerifyAndCommands(t *testing.T) {
 	if status != 200 || !strings.Contains(raw, "公众号指令") {
 		t.Fatalf("bound help status=%d raw=%s", status, raw)
 	}
-	// 公众号首期不接受发送/全员通报
+	// 公众号不开放发消息/全员通报，但支持给指定成员发个人通知
 	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPTextXML("oA", "发 乙 你好"), xmlHdr)
-	if status != 200 || !strings.Contains(raw, "暂不支持发送消息或全员通报") {
-		t.Fatalf("refuse send status=%d raw=%s", status, raw)
+	if status != 200 || !strings.Contains(raw, "已通知 乙") {
+		t.Fatalf("send personal status=%d raw=%s", status, raw)
+	}
+	if len(e.app.sent) != 1 || e.app.sent[0][0] != "b" || !strings.Contains(e.app.sent[0][1], "你好") {
+		t.Fatalf("send personal sent=%v", e.app.sent)
 	}
 	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPTextXML("oA", "通知 明天 9:00 停水"), xmlHdr)
-	if status != 200 || !strings.Contains(raw, "暂不支持发送消息或全员通报") {
+	if status != 200 || !strings.Contains(raw, "暂不支持全员通报") {
 		t.Fatalf("refuse notice status=%d raw=%s", status, raw)
+	}
+	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPTextXML("oA", "通知 乙 10分钟后 你好"), xmlHdr)
+	if status != 200 || !strings.Contains(raw, "已设置通知") || !strings.Contains(raw, "乙") {
+		t.Fatalf("personal notice status=%d raw=%s", status, raw)
 	}
 	// 个人提醒
 	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPTextXML("oA", "提醒 我 明天 9:00 喝水"), xmlHdr)
@@ -234,14 +241,21 @@ func TestWXMPCallbackVerifyAndCommands(t *testing.T) {
 		t.Fatalf("create reminder status=%d raw=%s", status, raw)
 	}
 	rows := e.st.ListPendingReminders("", 20)
-	if len(rows) != 1 || rows[0].TargetUserID != "a" || rows[0].Content != "喝水" {
+	foundWater := false
+	for _, r := range rows {
+		if r.TargetUserID == "a" && r.Content == "喝水" {
+			foundWater = true
+		}
+	}
+	if !foundWater {
 		t.Fatalf("reminders=%+v", rows)
 	}
 
 	// 帮助菜单：返回各种发送方式
 	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oA", "CLICK", "HELP"), xmlHdr)
 	if status != 200 || !strings.Contains(raw, "发送方式") || !strings.Contains(raw, "企业微信智能机器人") ||
-		!strings.Contains(raw, "小云助手 H5 面板") || !strings.Contains(raw, "发 张三") || !strings.Contains(raw, "通知 明天 9:00 停水") {
+		!strings.Contains(raw, "小云助手 H5 面板") || !strings.Contains(raw, "发 张三") || !strings.Contains(raw, "通知 明天 9:00 停水") ||
+		!strings.Contains(raw, "通知 张健 11:27 你好") {
 		t.Fatalf("help click status=%d raw=%s", status, raw)
 	}
 	// 「今日」文本指令仍可查看当天个人简报

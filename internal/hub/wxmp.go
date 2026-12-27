@@ -16,8 +16,8 @@ const (
 	// WXMPBindGuide is shown when a WeChat official-account visitor has not bound an H5 account yet.
 	WXMPBindGuide = "你还没有绑定成员账号。\n请点击公众号菜单「小云助手」打开面板并登录，绑定后再试～"
 	// WXMPWelcome is shown after following the official account.
-	WXMPWelcome     = "欢迎使用小云助手 ☁️\n点击菜单「小云助手」打开面板并登录后，即可在公众号里发「今日」「提醒」「待办」「天气」等指令；主动提醒仍通过企业微信自建应用推送。"
-	wxmpNoBroadcast = "⚠️ 公众号内暂不支持发送消息或全员通报，请在企业微信或小云助手中操作。"
+	WXMPWelcome     = "欢迎使用小云助手 ☁️\n点击菜单「小云助手」打开面板并登录后，即可在公众号里发「今日」「通知」「提醒」「待办」「天气」等指令；主动提醒仍通过企业微信自建应用推送。"
+	wxmpNoBroadcast = "⚠️ 公众号内暂不支持全员通报，请在企业微信或小云助手中操作。"
 )
 
 // WXMPHelpText describes the safe subset of commands supported in the official account.
@@ -25,6 +25,7 @@ const WXMPHelpText = `🤖 小云助手 · 公众号指令
 ━━━━━━━━━━━━━━
 • 今日：查看今天的提醒、待办、纪念日
 • 提醒 明天 9:00 交房租（可写「提醒 张三 ...」）
+• 通知 张健 11:27 你好（给指定成员发通知，也可写「通知 张健 你好」立即发送）
 • 提醒列表 / 取消提醒 3 / 暂停提醒 3 / 恢复提醒 3
 • 待办 买菜 / 待办 张三 交房租
 • 待办列表 / 完成 2
@@ -51,8 +52,10 @@ const WXMPSendHelpText = `📨 小云助手 · 发送方式
 • 可使用常用模板
 
 3️⃣ 微信公众号（当前）
-• 仅支持个人指令：今日 / 提醒 ... / 待办 ... / 天气
-• 发送消息和全员通报请用上面两种方式
+• 给指定成员发通知：通知 张健 11:27 你好（定时，也可用「发 张健 ...」）
+• 立即通知：通知 张健 你好
+• 个人指令：今日 / 提醒 ... / 待办 ... / 天气
+• 全员通报请用上面两种方式
 
 提醒、简报、天气等主动通知仍由企业微信自建应用推送。`
 
@@ -104,6 +107,10 @@ func wxmpSnoozeText(h *Hub, sender, num, unit string) string {
 }
 
 func (h *Hub) createWXMPReminder(ctx context.Context, sender, bodyText string) string {
+	return h.createWXMPPersonal(ctx, sender, bodyText, "提醒")
+}
+
+func (h *Hub) createWXMPPersonal(ctx context.Context, sender, bodyText, label string) string {
 	if h.App == nil {
 		return "❌ 自建应用未初始化，暂时无法识别成员。"
 	}
@@ -157,8 +164,62 @@ func (h *Hub) createWXMPReminder(ctx context.Context, sender, bodyText string) s
 	if label := RepeatLabels[parsed.Repeat]; label != "" {
 		repeatNote = fmt.Sprintf("（%s重复）", label)
 	}
-	return fmt.Sprintf("✅ 已设置提醒 #%d%s\n• 时间：%s（%s）\n• 对象：%s\n• 内容：%s",
-		rid, repeatNote, parsed.Due.Format("2006-01-02 15:04"), h.Cfg.TZ, parsed.TargetName, parsed.Content)
+	return fmt.Sprintf("✅ 已设置%s #%d%s\n• 时间：%s（%s）\n• 对象：%s\n• 内容：%s",
+		label, rid, repeatNote, parsed.Due.Format("2006-01-02 15:04"), h.Cfg.TZ, parsed.TargetName, parsed.Content)
+}
+
+// handleWXMPNotice handles personal notices from the official account:
+// "通知 张健 11:27 你好" schedules a personal reminder, and "通知 张健 你好" sends immediately.
+// All-member notices and broadcasts remain rejected.
+func (h *Hub) handleWXMPNotice(ctx context.Context, sender, rest string) string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return "请写上通知对象和内容，例如：通知 张健 11:27 你好"
+	}
+	if h.App == nil {
+		return "❌ 自建应用未初始化，暂时无法发送通知。"
+	}
+	users, err := h.App.ListUsers(ctx, false)
+	if err != nil {
+		return "❌ 读取成员失败：" + err.Error()
+	}
+	first, tail := splitFirstWord(rest)
+	firstKey := strings.TrimLeft(first, "@")
+	if first == "" || allTargetNames[firstKey] {
+		return wxmpNoBroadcast
+	}
+	uid, targetName, err := parser.ResolveUser(first, users)
+	if err != nil {
+		if strings.Contains(rest, " ") {
+			if p := parser.ParseTimePrefix(rest, h.Now()); p != nil && strings.TrimSpace(p.Rest) != "" {
+				// 时间开头的写法（通知 明天 9:00 停水）属于全员通报格式，不在公众号开放。
+				return wxmpNoBroadcast
+			}
+		}
+		return fmt.Sprintf("⚠️ 没找到成员「%s」，请用姓名或 userid，例如：通知 张健 11:27 你好", first)
+	}
+	tail = strings.TrimSpace(tail)
+	if tail == "" {
+		return "请写上通知内容，例如：通知 张健 11:27 你好"
+	}
+	if p := parser.ParseTimePrefix(tail, h.Now()); p != nil {
+		if strings.TrimSpace(p.Rest) == "" {
+			return "缺少通知内容，例如：通知 张健 11:27 你好"
+		}
+		return h.createWXMPPersonal(ctx, sender, rest, "通知")
+	}
+	name, err := h.SendImmediate(ctx, sender, uid, tail)
+	if err != nil {
+		var ue *UserError
+		if errors.As(err, &ue) {
+			return "⚠️ " + ue.Msg
+		}
+		return "❌ 发送通知失败：" + err.Error()
+	}
+	if name == "" {
+		name = targetName
+	}
+	return fmt.Sprintf("✅ 已通知 %s：%s", name, truncRunes(tail, 80))
 }
 
 func (h *Hub) addWXMPTodo(ctx context.Context, sender, rest string) string {
@@ -331,10 +392,10 @@ func (h *Hub) HandleWXMPText(ctx context.Context, sender, text string) string {
 		return fmt.Sprintf("🗑 已删除待办 #%d：%s", tid, row.Title)
 	}
 	if m := reSendCmd.FindStringSubmatch(cmd); m != nil {
-		return wxmpNoBroadcast
+		return h.handleWXMPNotice(ctx, sender, strings.TrimSpace(m[1]))
 	}
 	if m := reNoticeCmd.FindStringSubmatch(cmd); m != nil {
-		return wxmpNoBroadcast
+		return h.handleWXMPNotice(ctx, sender, strings.TrimSpace(m[1]))
 	}
 	if m := reReminderCmd.FindStringSubmatch(cmd); m != nil {
 		return h.createWXMPReminder(ctx, sender, strings.TrimSpace(m[1]))

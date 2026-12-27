@@ -165,6 +165,51 @@ func wantNextDayTime(loc *time.Location) time.Time {
 	return time.Date(2026, 12, 28, 7, 31, 0, 0, loc)
 }
 
+func TestWXMPNoticeCommand(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.st.Close()
+	ctx := context.Background()
+	e.h.NowFunc = func() time.Time { return time.Date(2026, 12, 27, 10, 0, 0, 0, e.h.Loc) }
+
+	if got := e.h.HandleWXMPText(ctx, "a", "通知 乙 11:27 你好"); !strings.Contains(got, "已设置通知") || !strings.Contains(got, "乙") || !strings.Contains(got, "你好") {
+		t.Fatalf("scheduled notice=%q", got)
+	}
+	if got := e.h.HandleWXMPText(ctx, "a", "通知 乙 今天 11:27 你好"); !strings.Contains(got, "已设置通知") {
+		t.Fatalf("scheduled notice today=%q", got)
+	}
+	rows := e.st.ListPendingReminders("", 20)
+	if len(rows) != 2 || rows[0].TargetUserID != "b" || rows[0].Content != "你好" {
+		t.Fatalf("notice reminders=%+v", rows)
+	}
+	if rows[0].DueAt != time.Date(2026, 12, 27, 11, 27, 0, 0, e.h.Loc).Unix() {
+		t.Fatalf("notice due_at=%d", rows[0].DueAt)
+	}
+	if got := e.h.HandleWXMPText(ctx, "a", "通知 乙 你好"); !strings.Contains(got, "已通知 乙") {
+		t.Fatalf("immediate notice=%q", got)
+	}
+	if len(e.app.sent) != 1 || e.app.sent[0][0] != "b" || !strings.Contains(e.app.sent[0][1], "你好") {
+		t.Fatalf("immediate notice sent=%v", e.app.sent)
+	}
+	before := len(e.st.ListPendingReminders("", 20))
+	for _, cmd := range []string{"通知 全员 明天 9:00 大扫除", "通知 明天 9:00 停水", "发 全员 马上开会"} {
+		if got := e.h.HandleWXMPText(ctx, "a", cmd); !strings.Contains(got, "暂不支持全员通报") {
+			t.Fatalf("cmd %q should refuse broadcast, got %q", cmd, got)
+		}
+	}
+	if got := e.h.HandleWXMPText(ctx, "a", "通知 不存在 11:27 你好"); !strings.Contains(got, "没找到成员") || !strings.Contains(got, "不存在") {
+		t.Fatalf("unknown target=%q", got)
+	}
+	if after := len(e.st.ListPendingReminders("", 20)); after != before {
+		t.Fatalf("refused notice created reminders: before=%d after=%d", before, after)
+	}
+	if got := e.h.HandleWXMPText(ctx, "a", "通知 乙 今天 9:00 你好"); !strings.Contains(got, "时间已经过去了") {
+		t.Fatalf("past notice=%q", got)
+	}
+	if e.app == nil || len(e.app.sent) != 1 {
+		t.Fatalf("unexpected sent=%v", e.app.sent)
+	}
+}
+
 func TestWXMPCommands(t *testing.T) {
 	e := newEnv(t, nil)
 	defer e.st.Close()
@@ -180,9 +225,15 @@ func TestWXMPCommands(t *testing.T) {
 	if got := e.h.HandleWXMPText(ctx, "a", "我是谁"); !strings.Contains(got, "a") || !strings.Contains(got, "管理员") {
 		t.Fatalf("who=%q", got)
 	}
-	for _, cmd := range []string{"发 乙 今晚不回家", "通知 明天 9:00 停水", "提醒 全员 明天 9:00 大扫除"} {
-		if got := e.h.HandleWXMPText(ctx, "a", cmd); !strings.Contains(got, "暂不支持发送消息或全员通报") {
-			t.Fatalf("cmd %q should be refused, got %q", cmd, got)
+	if got := e.h.HandleWXMPText(ctx, "a", "发 乙 今晚不回家"); !strings.Contains(got, "已通知 乙") {
+		t.Fatalf("send cmd=%q", got)
+	}
+	if len(e.app.sent) != 1 || e.app.sent[0][0] != "b" || !strings.Contains(e.app.sent[0][1], "今晚不回家") {
+		t.Fatalf("send cmd sent=%v", e.app.sent)
+	}
+	for _, cmd := range []string{"通知 明天 9:00 停水", "通知 全员 明天 9:00 大扫除", "提醒 全员 明天 9:00 大扫除"} {
+		if got := e.h.HandleWXMPText(ctx, "a", cmd); !strings.Contains(got, "暂不支持全员通报") {
+			t.Fatalf("cmd %q should refuse broadcast, got %q", cmd, got)
 		}
 	}
 	if rows := e.st.ListPendingReminders("", 20); len(rows) != 0 {
