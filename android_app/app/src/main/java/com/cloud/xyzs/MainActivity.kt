@@ -179,8 +179,7 @@ class MainActivity : Activity() {
                 if (request?.isForMainFrame == true) {
                     showError(
                         title = "页面暂时打不开",
-                        detail = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                            ?: "网络连接失败，请检查网络后重试。",
+                        detail = friendlyErrorMessage(error),
                         failedUrl = request.url?.toString()
                     )
                 }
@@ -251,6 +250,18 @@ class MainActivity : Activity() {
         }
 
         return view
+    }
+
+    private fun friendlyErrorMessage(error: WebResourceError?): String {
+        return when (error?.errorCode) {
+            WebViewClient.ERROR_HOST_LOOKUP -> "无法解析服务器地址，请检查网络或服务器地址。"
+            WebViewClient.ERROR_CONNECT -> "无法连接服务器，请稍后重试。"
+            WebViewClient.ERROR_TIMEOUT -> "连接超时，请稍后重试。"
+            WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "安全连接失败，请检查网络后重试。"
+            WebViewClient.ERROR_REDIRECT_LOOP -> "页面重定向次数过多，请稍后重试。"
+            else -> error?.description?.toString()?.takeIf { it.isNotBlank() }
+                ?: "网络连接失败，请检查网络后重试。"
+        }
     }
 
     private fun interceptUrl(uri: Uri): Boolean {
