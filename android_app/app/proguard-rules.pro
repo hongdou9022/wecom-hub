@@ -1,0 +1,1 @@
+# No custom rules; release build keeps the WebView shell unobfuscated for easier debugging.

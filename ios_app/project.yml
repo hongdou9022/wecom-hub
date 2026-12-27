@@ -1,0 +1,44 @@
+name: XiaoYunHelper
+options:
+  minimumXcodeGenVersion: "2.35.0"
+  deploymentTarget:
+    iOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    DEVELOPMENT_TEAM: ""
+targets:
+  XiaoYunHelper:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes:
+          - Info.plist
+    resources:
+      - path: Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cloud.xyzs
+        PRODUCT_NAME: XiaoYunHelper
+        INFOPLIST_FILE: Sources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        APP_BASE_URL: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+schemes:
+  XiaoYunHelper:
+    build:
+      targets:
+        XiaoYunHelper: all
+    run:
+      config: Debug
+    archive:
+      config: Release

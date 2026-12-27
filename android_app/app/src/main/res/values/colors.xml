@@ -1,0 +1,8 @@
+<resources>
+    <color name="primary">#4F46E5</color>
+    <color name="primary_dark">#4338CA</color>
+    <color name="bg">#F4F6FB</color>
+    <color name="ic_launcher_background">#4F46E5</color>
+    <color name="text_primary">#161B26</color>
+    <color name="text_secondary">#6B7280</color>
+</resources>

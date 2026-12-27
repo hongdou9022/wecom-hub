@@ -233,6 +233,13 @@ docker build -t wecom-hub:local .
 - 未认证企业微信接口政策可能变化，如后续受限请完成企业认证。
 - 本项目不存储企业微信凭据到数据库，所有密钥仅来自环境变量。
 
+## 移动端壳应用
+
+- **Android**：`android_app/`，Kotlin + WebView 壳，包名 `com.cloud.xyzs`，见 `android_app/README.md`
+- **iOS**：`ios_app/`，Swift + WKWebView 壳，未签名 IPA，支持 TrollStore 安装，Bundle ID `com.cloud.xyzs`，见 `ios_app/README.md`
+
+两个壳应用都只加载线上 H5，服务器地址通过构建参数 `APP_BASE_URL` 注入或在首次启动时手动填写，公开仓库不保存真实域名。
+
 ## License
 
 MIT
