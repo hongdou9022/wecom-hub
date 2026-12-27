@@ -1,0 +1,7 @@
+build/
+dist/
+XiaoYunHelper.xcodeproj/
+Payload/
+DerivedData/
+*.xcuserstate
+.DS_Store

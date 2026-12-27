@@ -21,6 +21,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var baseURL: String?
     private var lastFailedURL: URL?
     private var didPromptOnLaunch = false
+    private var retryOpensSetup = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -159,9 +160,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // MARK: - Loading
 
     private func loadInitialURL() {
-        if let saved = Self.normalizeBaseURL(UserDefaults.standard.string(forKey: prefsKey)),
-           let normalized = saved {
-            baseURL = normalized
+        if let saved = Self.normalizeBaseURL(UserDefaults.standard.string(forKey: prefsKey)) {
+            baseURL = saved
             loadHome()
             return
         }
@@ -175,7 +175,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             detail: "请先填写小云助手服务器地址（仅支持 HTTPS）。",
             failedURL: nil,
             retryTitle: "设置服务器地址",
-            showChangeServer: false
+            showChangeServer: false,
+            retryOpensSetup: true
         )
     }
 
@@ -191,9 +192,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         detail: String,
         failedURL: URL?,
         retryTitle: String = "重试",
-        showChangeServer: Bool = true
+        showChangeServer: Bool = true,
+        retryOpensSetup: Bool = false
     ) {
         lastFailedURL = failedURL
+        self.retryOpensSetup = retryOpensSetup || baseURL == nil
         errorTitleLabel.text = title
         errorDetailLabel.text = detail
         retryButton.setTitle(retryTitle, for: .normal)
@@ -278,7 +281,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                         detail: "请输入以 https:// 开头的有效地址。",
                         failedURL: nil,
                         retryTitle: "重新设置",
-                        showChangeServer: false
+                        showChangeServer: false,
+                        retryOpensSetup: true
                     )
                 }
                 return
@@ -295,7 +299,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     @objc private func retryTapped() {
-        if baseURL == nil {
+        if retryOpensSetup || baseURL == nil {
             showServerPrompt()
             return
         }
