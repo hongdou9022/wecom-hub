@@ -97,6 +97,6 @@ func (s *Server) getMyWXBinding(w http.ResponseWriter, r *http.Request) {
 		"bound":         bound,
 		"bound_at":      boundAt,
 		"bound_at_text": boundText,
-		"member_name":   user.Name,
+		"member_name":   user.DisplayName(),
 	})
 }

@@ -119,10 +119,12 @@ func (h *Hub) SchedulerLoop(ctx context.Context) {
 // ProcessDue sends pending reminders whose due time has arrived.
 func (h *Hub) ProcessDue(ctx context.Context) {
 	nowTS := time.Now().Unix()
+	nameMap := h.storedDisplayNames()
 	for _, row := range h.Store.DueReminders(nowTS, 20) {
 		rid := row.ID
 		dueDT := time.Unix(row.DueAt, 0).In(h.Loc)
 		creatorName := h.UserName(ctx, row.Creator)
+		targetName := h.displayNameWithFallback(nameMap, row.TargetUserID, row.TargetName)
 		dueText := dueDT.Format("01-02 15:04")
 		isAll := row.TargetUserID == "@all"
 		title := "⏰ 定时提醒"
@@ -146,15 +148,15 @@ func (h *Hub) ProcessDue(ctx context.Context) {
 			continue
 		}
 		h.Store.MarkSent(rid, time.Now().Unix())
-		h.Store.AddLog("system", "reminder_sent", fmt.Sprintf("#%d → %s：%s", rid, row.TargetName, truncRunes(row.Content, 120)))
-		log.Printf("[hub] 提醒 #%d 已发送给 %s（%s）", rid, row.TargetName, row.TargetUserID)
+		h.Store.AddLog("system", "reminder_sent", fmt.Sprintf("#%d → %s：%s", rid, targetName, truncRunes(row.Content, 120)))
+		log.Printf("[hub] 提醒 #%d 已发送给 %s（%s）", rid, targetName, row.TargetUserID)
 
 		if row.Repeat != "" {
 			nxt := NextDue(dueDT, row.Repeat)
 			_, _ = h.Store.AddReminder(store.AddReminderParams{
 				Creator:      row.Creator,
 				TargetUserID: row.TargetUserID,
-				TargetName:   row.TargetName,
+				TargetName:   targetName,
 				Content:      row.Content,
 				DueAt:        nxt.Unix(),
 				Repeat:       row.Repeat,
@@ -164,7 +166,7 @@ func (h *Hub) ProcessDue(ctx context.Context) {
 		}
 		if h.Cfg.NotifyCreator && row.Creator != row.TargetUserID {
 			notice := FormatCard("✅ 提醒已送达",
-				fmt.Sprintf("收件人：%s\n事项：%s\n原定：%s", row.TargetName, row.Content, dueText), "")
+				fmt.Sprintf("收件人：%s\n事项：%s\n原定：%s", targetName, row.Content, dueText), "")
 			if _, err := h.App.SendText(ctx, row.Creator, notice); err != nil {
 				log.Printf("[hub] 通知创建者失败：%v", err)
 			}
@@ -205,9 +207,11 @@ func (h *Hub) ProcessFollowups(ctx context.Context) {
 		escMin = 1
 	}
 	escBefore := nowTS - int64(escMin)*60
+	nameMap := h.storedDisplayNames()
 	for _, row := range h.Store.UnconfirmedForEscalate(escBefore, 20) {
 		rid := row.ID
-		body := fmt.Sprintf("你给 %s 的提醒「%s」\n已超过 %d 分钟仍未确认", row.TargetName, row.Content, escMin)
+		targetName := h.displayNameWithFallback(nameMap, row.TargetUserID, row.TargetName)
+		body := fmt.Sprintf("你给 %s 的提醒「%s」\n已超过 %d 分钟仍未确认", targetName, row.Content, escMin)
 		notice := FormatCard("⚠️ 提醒未确认", body, "🕘 "+h.Now().Format("01-02 15:04")+" · 小云助手")
 		if _, err := h.App.SendText(ctx, row.Creator, notice); err != nil {
 			h.Store.MarkEscalated(rid, nowTS)
@@ -278,6 +282,7 @@ func (h *Hub) ProcessAnniversaries(ctx context.Context) {
 func (h *Hub) ProcessTodos(ctx context.Context) {
 	now := h.Now()
 	nowTS := now.Unix()
+	nameMap := h.storedDisplayNames()
 	for _, row := range h.Store.ListTodos(true) {
 		if row.Done {
 			continue
@@ -319,6 +324,9 @@ func (h *Hub) ProcessTodos(ctx context.Context) {
 			continue
 		}
 		assigneeName := strings.TrimSpace(row.AssigneeName)
+		if row.AssigneeUserID != "" {
+			assigneeName = h.displayNameWithFallback(nameMap, row.AssigneeUserID, assigneeName)
+		}
 		lines := []string{row.Title, fmt.Sprintf("📅 %s %s", dueDate, remindTime)}
 		if assigneeName != "" {
 			lines = append(lines, "👤 指派给："+assigneeName)

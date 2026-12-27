@@ -366,7 +366,7 @@ func (h *Hub) SendImmediate(ctx context.Context, senderUID, targetUserID, conten
 		h.Store.AddLog(senderUID, "broadcast", truncRunes(content, 200))
 		return "全员", nil
 	}
-	users, err := h.App.ListUsers(ctx, false)
+	users, err := h.ListUsers(ctx, false)
 	if err != nil {
 		return "", err
 	}
@@ -380,12 +380,13 @@ func (h *Hub) SendImmediate(ctx context.Context, senderUID, targetUserID, conten
 	if target == nil {
 		return "", &UserError{Msg: "成员不存在"}
 	}
+	targetName := target.DisplayName()
 	text := FormatCard("📨 "+senderName+" 的消息", content, "🕘 "+stamp+" · 小云助手")
 	if _, err := h.App.SendText(ctx, targetUserID, text); err != nil {
 		return "", err
 	}
-	h.Store.AddLog(senderUID, "send_immediate", fmt.Sprintf("给 %s：%s", target.Name, truncRunes(content, 200)))
-	return target.Name, nil
+	h.Store.AddLog(senderUID, "send_immediate", fmt.Sprintf("给 %s：%s", targetName, truncRunes(content, 200)))
+	return targetName, nil
 }
 
 // Broadcast sends an @all broadcast.
@@ -406,7 +407,7 @@ func (h *Hub) HandleSendCmd(ctx context.Context, frame *aibot.WsFrame, sender, r
 	if allTargetNames[strings.TrimLeft(targetTok, "@")] {
 		targetUID = "@all"
 	} else {
-		users, err := h.App.ListUsers(ctx, false)
+		users, err := h.ListUsers(ctx, false)
 		if err != nil {
 			h.Reply(ctx, frame, "❌ 发送失败："+err.Error())
 			return
@@ -479,7 +480,7 @@ func (h *Hub) CreateReminder(ctx context.Context, frame *aibot.WsFrame, sender, 
 	if h.App == nil {
 		return fmt.Errorf("自建应用未初始化")
 	}
-	users, err := h.App.ListUsers(ctx, false)
+	users, err := h.ListUsers(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -487,14 +488,13 @@ func (h *Hub) CreateReminder(ctx context.Context, frame *aibot.WsFrame, sender, 
 	found := false
 	for _, u := range users {
 		if u.UserID == sender {
-			if u.Name != "" {
-				senderName = u.Name
-			}
+			senderName = u.DisplayName()
 			found = true
 			break
 		}
 	}
 	if !found {
+		senderName = h.UserName(ctx, sender)
 		users = append(users, store.User{UserID: sender, Name: senderName})
 	}
 	parsed, err := parser.ParseReminder(bodyText, sender, senderName, users, h.Now())
@@ -560,6 +560,7 @@ func (h *Hub) SnoozeReminder(rid int64, actor string, minutes int, isAdmin bool)
 	}
 	nowTS := time.Now().Unix()
 	newDue := nowTS + int64(minutes)*60
+	targetName := h.displayNameWithFallback(h.storedDisplayNames(), row.TargetUserID, row.TargetName)
 	var newID int64
 	var detail string
 	if row.Repeat != "" {
@@ -572,7 +573,7 @@ func (h *Hub) SnoozeReminder(rid int64, actor string, minutes int, isAdmin bool)
 		id, err := h.Store.AddReminder(store.AddReminderParams{
 			Creator:      row.Creator,
 			TargetUserID: row.TargetUserID,
-			TargetName:   row.TargetName,
+			TargetName:   targetName,
 			Content:      row.Content,
 			DueAt:        newDue,
 			Repeat:       "",
@@ -667,7 +668,7 @@ func (h *Hub) SnoozeLastSent(ctx context.Context, frame *aibot.WsFrame, sender, 
 	newID, err := h.Store.AddReminder(store.AddReminderParams{
 		Creator:      row.Creator,
 		TargetUserID: row.TargetUserID,
-		TargetName:   row.TargetName,
+		TargetName:   h.displayNameWithFallback(h.storedDisplayNames(), row.TargetUserID, row.TargetName),
 		Content:      row.Content,
 		DueAt:        dueAt,
 		Repeat:       "",
@@ -689,7 +690,7 @@ func (h *Hub) HandleAddTodo(ctx context.Context, frame *aibot.WsFrame, sender, r
 	var users []store.User
 	if h.App != nil {
 		var err error
-		users, err = h.App.ListUsers(ctx, false)
+		users, err = h.ListUsers(ctx, false)
 		if err != nil {
 			return err
 		}
@@ -705,21 +706,14 @@ func (h *Hub) HandleAddTodo(ctx context.Context, frame *aibot.WsFrame, sender, r
 	candidate := strings.TrimLeft(first, "@")
 	var matched *store.User
 	for i := range users {
-		name := users[i].Name
-		if name == "" {
-			name = users[i].UserID
-		}
-		if candidate == users[i].UserID || strings.EqualFold(candidate, name) {
+		if parser.MatchUserToken(candidate, users[i]) {
 			matched = &users[i]
 			break
 		}
 	}
 	if matched != nil && remainder != "" {
 		assigneeUID = matched.UserID
-		assigneeName = matched.Name
-		if assigneeName == "" {
-			assigneeName = assigneeUID
-		}
+		assigneeName = matched.DisplayName()
 		title = remainder
 	}
 	if title == "" {
@@ -755,13 +749,14 @@ func (h *Hub) FormatTodoList() string {
 		return "📭 没有未完成的待办。\n发「待办 买菜」可以添加一条。"
 	}
 	lines := []string{"📝 未完成待办", Rule}
+	nameMap := h.storedDisplayNames()
 	for i, r := range rows {
 		if i >= 30 {
 			break
 		}
 		who := ""
-		if r.AssigneeName != "" {
-			who = " → " + r.AssigneeName
+		if strings.TrimSpace(r.AssigneeName) != "" || r.AssigneeUserID != "" {
+			who = " → " + h.displayNameWithFallback(nameMap, r.AssigneeUserID, r.AssigneeName)
 		}
 		when := strings.TrimSpace(r.DueDate + " " + r.RemindTime)
 		due := ""
@@ -786,6 +781,7 @@ func (h *Hub) FormatReminderList(sender string) string {
 		return "📭 目前没有待提醒的事项。"
 	}
 	lines := []string{"📋 待提醒事项", Rule}
+	nameMap := h.storedDisplayNames()
 	for _, r := range rows {
 		repeat := ""
 		if label, ok := RepeatLabels[r.Repeat]; ok {
@@ -797,13 +793,14 @@ func (h *Hub) FormatReminderList(sender string) string {
 		}
 		who := ""
 		if showAll && r.Creator != sender {
-			who = "[" + r.Creator + "] "
+			who = "[" + h.displayNameWithFallback(nameMap, r.Creator, r.Creator) + "] "
 		}
 		when := h.FmtLocal(r.DueAt)
 		if r.Status == "paused" {
 			when = "下次 " + when
 		}
-		line := fmt.Sprintf("#%d  %s%s → %s：%s%s %s", r.ID, paused, when, r.TargetName, r.Content, repeat, who)
+		targetName := h.displayNameWithFallback(nameMap, r.TargetUserID, r.TargetName)
+		line := fmt.Sprintf("#%d  %s%s → %s：%s%s %s", r.ID, paused, when, targetName, r.Content, repeat, who)
 		lines = append(lines, strings.TrimRight(line, " "))
 	}
 	return strings.Join(lines, "\n")

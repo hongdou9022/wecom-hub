@@ -92,7 +92,7 @@ func wxmpSnoozeText(h *Hub, sender, num, unit string) string {
 	newID, err := h.Store.AddReminder(store.AddReminderParams{
 		Creator:      row.Creator,
 		TargetUserID: row.TargetUserID,
-		TargetName:   row.TargetName,
+		TargetName:   h.displayNameWithFallback(h.storedDisplayNames(), row.TargetUserID, row.TargetName),
 		Content:      row.Content,
 		DueAt:        dueAt,
 		Repeat:       "",
@@ -114,7 +114,7 @@ func (h *Hub) createWXMPPersonal(ctx context.Context, sender, bodyText, label st
 	if h.App == nil {
 		return "❌ 自建应用未初始化，暂时无法识别成员。"
 	}
-	users, err := h.App.ListUsers(ctx, false)
+	users, err := h.ListUsers(ctx, false)
 	if err != nil {
 		return "❌ 读取成员失败：" + err.Error()
 	}
@@ -122,14 +122,13 @@ func (h *Hub) createWXMPPersonal(ctx context.Context, sender, bodyText, label st
 	found := false
 	for _, u := range users {
 		if u.UserID == sender {
-			if u.Name != "" {
-				senderName = u.Name
-			}
+			senderName = u.DisplayName()
 			found = true
 			break
 		}
 	}
 	if !found {
+		senderName = h.UserName(ctx, sender)
 		users = append(users, store.User{UserID: sender, Name: senderName})
 	}
 	parsed, err := parser.ParseReminder(bodyText, sender, senderName, users, h.Now())
@@ -179,7 +178,7 @@ func (h *Hub) handleWXMPNotice(ctx context.Context, sender, rest string) string 
 	if h.App == nil {
 		return "❌ 自建应用未初始化，暂时无法发送通知。"
 	}
-	users, err := h.App.ListUsers(ctx, false)
+	users, err := h.ListUsers(ctx, false)
 	if err != nil {
 		return "❌ 读取成员失败：" + err.Error()
 	}
@@ -225,7 +224,7 @@ func (h *Hub) handleWXMPNotice(ctx context.Context, sender, rest string) string 
 func (h *Hub) addWXMPTodo(ctx context.Context, sender, rest string) string {
 	var users []store.User
 	if h.App != nil {
-		if list, err := h.App.ListUsers(ctx, false); err == nil {
+		if list, err := h.ListUsers(ctx, false); err == nil {
 			users = list
 		}
 	}
@@ -240,21 +239,14 @@ func (h *Hub) addWXMPTodo(ctx context.Context, sender, rest string) string {
 	candidate := strings.TrimLeft(first, "@")
 	var matched *store.User
 	for i := range users {
-		name := users[i].Name
-		if name == "" {
-			name = users[i].UserID
-		}
-		if candidate == users[i].UserID || strings.EqualFold(candidate, name) {
+		if parser.MatchUserToken(candidate, users[i]) {
 			matched = &users[i]
 			break
 		}
 	}
 	if matched != nil && remainder != "" {
 		assigneeUID = matched.UserID
-		assigneeName = matched.Name
-		if assigneeName == "" {
-			assigneeName = assigneeUID
-		}
+		assigneeName = matched.DisplayName()
 		title = remainder
 	}
 	if title == "" {

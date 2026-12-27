@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/hongdou9022/wecom-hub/internal/anniv"
 	"github.com/hongdou9022/wecom-hub/internal/auth"
@@ -90,10 +91,16 @@ func (s *Server) calendarView(w http.ResponseWriter, r *http.Request) {
 		for _, occ := range occurrences {
 			key := occ.Format("2006-01-02")
 			b := ensureBucket(days, key)
+			targetName := rm.TargetName
+			if rm.TargetUserID == "@all" {
+				targetName = "全员"
+			} else if n := strings.TrimSpace(nameMap[rm.TargetUserID]); n != "" {
+				targetName = n
+			}
 			b["reminders"] = append(b["reminders"], map[string]any{
 				"id":           rm.ID,
 				"time":         occ.Format("15:04"),
-				"target_name":  rm.TargetName,
+				"target_name":  targetName,
 				"content":      rm.Content,
 				"repeat":       repeat,
 				"repeat_label": hub.RepeatLabels[repeat],
@@ -107,11 +114,17 @@ func (s *Server) calendarView(w http.ResponseWriter, r *http.Request) {
 		dueDate := t.DueDate
 		if strings.HasPrefix(dueDate, month) {
 			b := ensureBucket(days, dueDate)
+			assigneeName := t.AssigneeName
+			if t.AssigneeUserID != "" {
+				if n := strings.TrimSpace(nameMap[t.AssigneeUserID]); n != "" {
+					assigneeName = n
+				}
+			}
 			b["todos"] = append(b["todos"], map[string]any{
 				"id":            t.ID,
 				"title":         t.Title,
 				"done":          t.Done,
-				"assignee_name": t.AssigneeName,
+				"assignee_name": assigneeName,
 				"remind_time":   t.RemindTime,
 			})
 		}
@@ -612,16 +625,85 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(rows))
 	for _, u := range rows {
 		boundAt, _ := s.Store.GetWXBinding(u.UserID)
+		originalName := strings.TrimSpace(u.Name)
+		if originalName == "" {
+			originalName = u.UserID
+		}
 		out = append(out, map[string]any{
-			"userid":      u.UserID,
-			"name":        u.Name,
-			"has_pin":     u.PinHash != "",
-			"is_admin":    u.IsAdmin,
-			"wx_bound":    wxBound[u.UserID],
-			"wx_bound_at": boundAt,
+			"userid":        u.UserID,
+			"name":          u.DisplayName(),
+			"original_name": originalName,
+			"remark_name":   u.RemarkName,
+			"has_pin":       u.PinHash != "",
+			"is_admin":      u.IsAdmin,
+			"wx_bound":      wxBound[u.UserID],
+			"wx_bound_at":   boundAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "users": out})
+}
+
+func (s *Server) adminSetRemark(w http.ResponseWriter, r *http.Request) {
+	user := s.requireAuth(w, r)
+	if user == nil {
+		return
+	}
+	if !user.IsAdmin {
+		writeErr(w, "需要管理员权限", http.StatusForbidden)
+		return
+	}
+	targetUID := strings.TrimSpace(r.PathValue("userid"))
+	data, err := readJSONMap(r)
+	if err != nil {
+		writeErr(w, "请求格式错误", http.StatusBadRequest)
+		return
+	}
+	remark := fieldStr(data, "remark")
+	if runeLen(remark) > 20 {
+		writeErr(w, "备注名最多 20 个字", http.StatusBadRequest)
+		return
+	}
+	for _, ch := range remark {
+		if unicode.IsControl(ch) {
+			writeErr(w, "备注名不能包含换行或控制字符", http.StatusBadRequest)
+			return
+		}
+	}
+	if _, err := s.syncedUsers(r.Context()); err != nil {
+		writeErr(w, "加载成员失败："+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	target := s.Store.GetH5User(targetUID)
+	if target == nil {
+		writeErr(w, "成员不存在", http.StatusNotFound)
+		return
+	}
+	originalName := strings.TrimSpace(target.Name)
+	if originalName == "" {
+		originalName = targetUID
+	}
+	if !s.Store.SetH5Remark(targetUID, remark) {
+		writeErr(w, "保存备注名失败，请重试", http.StatusInternalServerError)
+		return
+	}
+	updated := s.Store.GetH5User(targetUID)
+	if updated == nil {
+		writeErr(w, "成员不存在", http.StatusNotFound)
+		return
+	}
+	detail := fmt.Sprintf("清空了 %s 的备注名", originalName)
+	if remark != "" {
+		detail = fmt.Sprintf("将 %s 的备注名设为「%s」", originalName, remark)
+	}
+	s.Store.AddLog(user.UserID, "remark_set", detail)
+	log.Printf("[web] 管理员 %s 修改了 %s 的备注名", user.UserID, targetUID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"userid":        targetUID,
+		"name":          updated.DisplayName(),
+		"original_name": originalName,
+		"remark_name":   updated.RemarkName,
+	})
 }
 
 func (s *Server) adminResetPin(w http.ResponseWriter, r *http.Request) {
@@ -661,10 +743,7 @@ func (s *Server) adminResetPin(w http.ResponseWriter, r *http.Request) {
 	s.failsMu.Lock()
 	delete(s.fails, targetUID)
 	s.failsMu.Unlock()
-	targetName := target.Name
-	if targetName == "" {
-		targetName = targetUID
-	}
+	targetName := target.DisplayName()
 	s.Store.AddLog(user.UserID, "pin_reset", fmt.Sprintf("重置了 %s 的登录码", targetName))
 	log.Printf("[web] 管理员 %s 重置了 %s 的 H5 登录码", user.UserID, targetUID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "userid": targetUID, "name": targetName, "pin": pin})

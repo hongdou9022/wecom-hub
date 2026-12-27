@@ -245,7 +245,20 @@ func ParseTimePrefix(text string, now time.Time) *ParsedTime {
 	return nil
 }
 
-// ResolveUser matches a member by exact userid or case-insensitive name.
+// MatchUserToken reports whether token matches a member's userid, remark name, or original name.
+func MatchUserToken(token string, u store.User) bool {
+	key := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(token), "@"))
+	if key == "" {
+		return false
+	}
+	if strings.EqualFold(key, u.UserID) || strings.EqualFold(key, u.DisplayName()) {
+		return true
+	}
+	original := strings.TrimSpace(u.Name)
+	return original != "" && strings.EqualFold(key, original)
+}
+
+// ResolveUser matches a member by exact userid, remark name, or original name (case-insensitive).
 func ResolveUser(token string, users []store.User) (string, string, error) {
 	key := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(token), "@"))
 	if key == "" {
@@ -254,12 +267,8 @@ func ResolveUser(token string, users []store.User) (string, string, error) {
 	type match struct{ uid, name string }
 	var matches []match
 	for _, u := range users {
-		name := u.Name
-		if name == "" {
-			name = u.UserID
-		}
-		if key == u.UserID || strings.EqualFold(key, name) {
-			matches = append(matches, match{u.UserID, name})
+		if MatchUserToken(key, u) {
+			matches = append(matches, match{u.UserID, u.DisplayName()})
 		}
 	}
 	if len(matches) == 0 {
@@ -283,11 +292,7 @@ func knownUsersHint(users []store.User) string {
 	}
 	names := make([]string, 0, limit)
 	for _, u := range users[:limit] {
-		n := u.Name
-		if n == "" {
-			n = u.UserID
-		}
-		names = append(names, n)
+		names = append(names, u.DisplayName())
 	}
 	return strings.Join(names, "、")
 }
@@ -329,11 +334,7 @@ func ParseReminder(text, senderUserID, senderName string, users []store.User, no
 		matched := strings.HasPrefix(first, "@")
 		if !matched {
 			for _, u := range users {
-				name := u.Name
-				if name == "" {
-					name = u.UserID
-				}
-				if first == u.UserID || strings.EqualFold(first, name) {
+				if MatchUserToken(first, u) {
 					matched = true
 					break
 				}

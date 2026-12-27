@@ -21,8 +21,20 @@ type Store struct {
 
 // User is a WeCom address-book member.
 type User struct {
-	UserID string
-	Name   string
+	UserID     string
+	Name       string
+	RemarkName string
+}
+
+// DisplayName returns the H5 remark when set, otherwise the WeCom contact name or userid.
+func (u User) DisplayName() string {
+	if s := strings.TrimSpace(u.RemarkName); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(u.Name); s != "" {
+		return s
+	}
+	return u.UserID
 }
 
 // Reminder is a row of the reminders table.
@@ -61,12 +73,24 @@ type AddReminderParams struct {
 
 // H5User is a row of the h5_users table.
 type H5User struct {
-	UserID    string
-	Name      string
-	PinHash   string
-	PinSalt   string
-	IsAdmin   bool
-	UpdatedAt int64
+	UserID     string
+	Name       string
+	RemarkName string
+	PinHash    string
+	PinSalt    string
+	IsAdmin    bool
+	UpdatedAt  int64
+}
+
+// DisplayName returns the H5 remark when set, otherwise the WeCom contact name or userid.
+func (u H5User) DisplayName() string {
+	if s := strings.TrimSpace(u.RemarkName); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(u.Name); s != "" {
+		return s
+	}
+	return u.UserID
 }
 
 // Todo is a row of the todos table.
@@ -173,6 +197,7 @@ var schemaStatements = []string{
 	`CREATE TABLE IF NOT EXISTS h5_users (
 		userid TEXT PRIMARY KEY,
 		name TEXT NOT NULL DEFAULT '',
+		remark_name TEXT NOT NULL DEFAULT '',
 		pin_hash TEXT,
 		pin_salt TEXT,
 		is_admin INTEGER NOT NULL DEFAULT 0,
@@ -288,6 +313,9 @@ func (s *Store) initSchema() error {
 			{"confirmed_at", "INTEGER"},
 			{"nagged_at", "INTEGER"},
 			{"escalated_at", "INTEGER"},
+		}},
+		{"h5_users", [][2]string{
+			{"remark_name", "TEXT NOT NULL DEFAULT ''"},
 		}},
 		{"todos", [][2]string{
 			{"remind_time", "TEXT"},
@@ -667,19 +695,20 @@ func (s *Store) LatestSentForTarget(target string, since int64) *Reminder {
 
 func scanH5User(sc interface{ Scan(...any) error }) (*H5User, error) {
 	var u H5User
-	var name, hash, salt sql.NullString
+	var name, remark, hash, salt sql.NullString
 	var isAdmin int
-	if err := sc.Scan(&u.UserID, &name, &hash, &salt, &isAdmin, &u.UpdatedAt); err != nil {
+	if err := sc.Scan(&u.UserID, &name, &remark, &hash, &salt, &isAdmin, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
 	u.Name = name.String
+	u.RemarkName = remark.String
 	u.PinHash = hash.String
 	u.PinSalt = salt.String
 	u.IsAdmin = isAdmin == 1
 	return &u, nil
 }
 
-// SyncH5Users upserts WeCom contacts into h5_users without touching existing PINs.
+// SyncH5Users upserts WeCom contacts into h5_users without touching existing PINs or remark names.
 func (s *Store) SyncH5Users(users []User, adminIDs []string) error {
 	now := time.Now().Unix()
 	hasAdminConfig := len(adminIDs) > 0
@@ -731,7 +760,7 @@ func boolInt(b bool) int {
 
 // GetH5User fetches an H5 account.
 func (s *Store) GetH5User(userid string) *H5User {
-	u, err := scanH5User(s.db.QueryRow(`SELECT userid, name, pin_hash, pin_salt, is_admin, updated_at FROM h5_users WHERE userid=?`, userid))
+	u, err := scanH5User(s.db.QueryRow(`SELECT userid, name, remark_name, pin_hash, pin_salt, is_admin, updated_at FROM h5_users WHERE userid=?`, userid))
 	if err != nil {
 		return nil
 	}
@@ -740,7 +769,7 @@ func (s *Store) GetH5User(userid string) *H5User {
 
 // ListH5Users lists H5 accounts with admins first.
 func (s *Store) ListH5Users() []H5User {
-	rows, err := s.db.Query(`SELECT userid, name, pin_hash, pin_salt, is_admin, updated_at FROM h5_users ORDER BY is_admin DESC, userid ASC`)
+	rows, err := s.db.Query(`SELECT userid, name, remark_name, pin_hash, pin_salt, is_admin, updated_at FROM h5_users ORDER BY is_admin DESC, userid ASC`)
 	if err != nil {
 		return nil
 	}
@@ -752,6 +781,47 @@ func (s *Store) ListH5Users() []H5User {
 			continue
 		}
 		out = append(out, *u)
+	}
+	return out
+}
+
+// SetH5Remark updates an existing member's remark name. An empty remark clears it.
+func (s *Store) SetH5Remark(userid, remark string) bool {
+	res, err := s.db.Exec(`UPDATE h5_users SET remark_name=?, updated_at=? WHERE userid=?`, strings.TrimSpace(remark), time.Now().Unix(), userid)
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n > 0
+}
+
+// AttachH5Remarks overlays stored remark names onto a WeCom contact list.
+func (s *Store) AttachH5Remarks(users []User) []User {
+	if len(users) == 0 {
+		return users
+	}
+	remarks := map[string]string{}
+	names := map[string]string{}
+	for _, u := range s.ListH5Users() {
+		remarks[u.UserID] = u.RemarkName
+		names[u.UserID] = u.Name
+	}
+	out := make([]User, len(users))
+	for i, u := range users {
+		u.RemarkName = remarks[u.UserID]
+		if strings.TrimSpace(u.Name) == "" {
+			u.Name = names[u.UserID]
+		}
+		out[i] = u
+	}
+	return out
+}
+
+// H5DisplayNames maps userid to the current display name stored in h5_users.
+func (s *Store) H5DisplayNames() map[string]string {
+	out := map[string]string{}
+	for _, u := range s.ListH5Users() {
+		out[u.UserID] = u.DisplayName()
 	}
 	return out
 }

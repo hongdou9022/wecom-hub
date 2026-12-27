@@ -74,7 +74,7 @@ func (s *Server) clearCookie(w http.ResponseWriter, r *http.Request, name, path 
 }
 
 func (s *Server) setSessionForUser(w http.ResponseWriter, r *http.Request, user *store.H5User) error {
-	name := user.Name
+	name := user.DisplayName()
 	if name == "" {
 		name = user.UserID
 	}
@@ -272,10 +272,7 @@ func (s *Server) adminUnbindWX(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "成员不存在", http.StatusNotFound)
 		return
 	}
-	name := target.Name
-	if name == "" {
-		name = uid
-	}
+	name := target.DisplayName()
 	removed := s.Store.UnbindWXByUserID(uid)
 	if removed {
 		s.Store.AddLog(user.UserID, "wx_unbind", fmt.Sprintf("解绑了 %s 的微信自动登录", name))

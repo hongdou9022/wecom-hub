@@ -59,6 +59,7 @@ var ActionLabels = map[string]string{
 	"anniversary_sent":   "纪念日提醒",
 	"pin_reset":          "重置登录码",
 	"pin_change":         "修改登录码",
+	"remark_set":         "修改成员备注名",
 	"wx_bind":            "绑定微信",
 	"wx_unbind":          "解绑微信",
 	"weather_update":     "天气设置",
@@ -162,6 +163,7 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /h5/api/me/pin", s.changeOwnPin)
 	m.HandleFunc("GET /h5/api/admin/users", s.adminUsers)
 	m.HandleFunc("POST /h5/api/admin/users/{userid}/pin", s.adminResetPin)
+	m.HandleFunc("POST /h5/api/admin/users/{userid}/remark", s.adminSetRemark)
 	m.HandleFunc("POST /h5/api/admin/users/{userid}/wx/unbind", s.adminUnbindWX)
 }
 
@@ -281,17 +283,13 @@ func (s *Server) syncedUsers(ctx context.Context) ([]store.User, error) {
 	if err := s.Store.SyncH5Users(users, s.Cfg.AdminUserIDs); err != nil {
 		return nil, err
 	}
-	return users, nil
+	return s.Store.AttachH5Remarks(users), nil
 }
 
 func nameMapOf(users []store.User) map[string]string {
 	m := make(map[string]string, len(users))
 	for _, u := range users {
-		name := u.Name
-		if name == "" {
-			name = u.UserID
-		}
-		m[u.UserID] = name
+		m[u.UserID] = u.DisplayName()
 	}
 	return m
 }
@@ -307,14 +305,16 @@ func userNameFromMap(m map[string]string, uid string) string {
 }
 
 func userPayload(u *store.H5User) map[string]any {
-	name := u.Name
-	if name == "" {
-		name = u.UserID
+	originalName := strings.TrimSpace(u.Name)
+	if originalName == "" {
+		originalName = u.UserID
 	}
 	return map[string]any{
-		"userid":   u.UserID,
-		"name":     name,
-		"is_admin": u.IsAdmin,
+		"userid":        u.UserID,
+		"name":          u.DisplayName(),
+		"original_name": originalName,
+		"remark_name":   u.RemarkName,
+		"is_admin":      u.IsAdmin,
 	}
 }
 
@@ -481,11 +481,7 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request) {
 	rows := s.Store.ListH5Users()
 	members := make([]map[string]any, 0, len(rows))
 	for _, u := range rows {
-		name := u.Name
-		if name == "" {
-			name = u.UserID
-		}
-		members = append(members, map[string]any{"userid": u.UserID, "name": name})
+		members = append(members, map[string]any{"userid": u.UserID, "name": u.DisplayName()})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "members": members})
 }
@@ -586,12 +582,18 @@ func (s *Server) reminderPayload(r store.Reminder, nameMap map[string]string) ma
 	if r.ConfirmedAt != 0 {
 		confirmedText = s.Hub.FmtLocal(r.ConfirmedAt)
 	}
+	targetName := r.TargetName
+	if r.TargetUserID == "@all" {
+		targetName = "全员"
+	} else if n, ok := nameMap[r.TargetUserID]; ok && strings.TrimSpace(n) != "" {
+		targetName = n
+	}
 	return map[string]any{
 		"id":             r.ID,
 		"due_at":         r.DueAt,
 		"due_text":       s.Hub.FmtLocal(r.DueAt),
 		"target_userid":  r.TargetUserID,
-		"target_name":    r.TargetName,
+		"target_name":    targetName,
 		"content":        r.Content,
 		"repeat":         r.Repeat,
 		"repeat_label":   hub.RepeatLabels[r.Repeat],
@@ -686,10 +688,7 @@ func (s *Server) validateReminderFields(user *store.H5User, data map[string]any,
 		found := false
 		for _, u := range users {
 			if u.UserID == targetUID {
-				targetName = u.Name
-				if targetName == "" {
-					targetName = targetUID
-				}
+				targetName = u.DisplayName()
 				found = true
 				break
 			}
@@ -982,13 +981,19 @@ func (s *Server) broadcast(w http.ResponseWriter, r *http.Request) {
 // ---------- todos ----------
 
 func todoPayload(t store.Todo, nameMap map[string]string) map[string]any {
+	assigneeName := t.AssigneeName
+	if t.AssigneeUserID != "" {
+		if n := strings.TrimSpace(nameMap[t.AssigneeUserID]); n != "" {
+			assigneeName = n
+		}
+	}
 	return map[string]any{
 		"id":              t.ID,
 		"title":           t.Title,
 		"creator":         t.Creator,
 		"creator_name":    userNameFromMap(nameMap, t.Creator),
 		"assignee_userid": t.AssigneeUserID,
-		"assignee_name":   t.AssigneeName,
+		"assignee_name":   assigneeName,
 		"due_date":        t.DueDate,
 		"remind_time":     t.RemindTime,
 		"done":            t.Done,
@@ -1046,10 +1051,7 @@ func (s *Server) createTodo(w http.ResponseWriter, r *http.Request) {
 		found := false
 		for _, u := range users {
 			if u.UserID == assigneeUID {
-				assigneeName = u.Name
-				if assigneeName == "" {
-					assigneeName = assigneeUID
-				}
+				assigneeName = u.DisplayName()
 				found = true
 				break
 			}

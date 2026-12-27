@@ -140,12 +140,13 @@ docker compose up -d
 - **纪念日页**：添加 / 删除自己的纪念日（生日、结婚纪念日、其他），填**年 / 月 / 日**，勾选「农历」则直接按农历日期理解（闰月按需勾选），设置**当天推送时间与开关**，提醒只发给自己；按倒计时排序，今天的会高亮
 - **记录页**：提醒发送/确认/取消记录 + 管理员可看操作日志
 - **设置页**：右上角「设置」进入，白色顶栏 + 双分段：「每日简报」配置开关、时间（自研滚轮）和推送内容（今日提醒 / 未完成待办 / 今日纪念日），说明内容为空不推送；「公众号绑定」显示已绑定/未绑定状态、成员、绑定时间、可用方式和未绑定引导。深链 `/?view=settings&tab=wx`
-- **成员页（管理员）**：每位成员独立登录码（PBKDF2-SHA256，连续输错 5 次锁定 15 分钟）；可随机生成或自定义登录码；**自己改码**在右上角「改登录码」；天气推送设置（开关、多城市/区县、多时间、立即发送一次）；成员卡片显示「公众号已绑定」并可解绑
+- **成员页（管理员）**：每位成员独立登录码（PBKDF2-SHA256，连续输错 5 次锁定 15 分钟）；可随机生成或自定义登录码；**自己改码**在右上角「改登录码」；可为成员**设置备注名**（最多 20 字，留空恢复微信名），成员列表、登录页、提醒、待办、日历、发送消息与通知均显示备注名，命令中备注名/原微信名/userid 都可识别；天气推送设置（开关、多城市/区县、多时间、立即发送一次）；成员卡片显示「公众号已绑定」并可解绑
 - **独立账号**：下拉选「我是谁」+ 输入个人登录码；提醒列表、历史、待办按权限隔离
 - 公开接口：`GET /c/{token}` 展示提醒回执页（免登录，不自动确认）；`POST /c/{token}/confirm` 确认收到；`POST /c/{token}/snooze`（`{minutes:10|60}`）创建稍后提醒并停止本次催办
 - `/h5/api/brief`：`GET` 读取当前成员每日简报设置，`POST` 保存 `{enabled, time:"07:30", include_reminders, include_todos, include_anniversaries}`（默认关闭；开启时至少选一项；`next_at` 自动计算）
 - `/h5/api/me/wx`：当前成员公众号绑定状态（`bound`、`bound_at`、`bound_at_text`、`member_name`）
-- `/h5/api/members`：成员下拉（姓名 + userid）
+- `GET /h5/api/members`：成员下拉（显示名 + userid，显示名优先使用管理员设置的备注名）
+- `POST /h5/api/admin/users/{userid}/remark`：管理员设置或清空成员备注名（`{remark:"小王"}`，`remark` 为空串恢复原微信名，最多 20 字）
 - `POST /h5/api/login`：`{userid, pin}` → 写入 HttpOnly 签名 Cookie（30 天，`SameSite=Lax`，HTTPS 下 `Secure`）
 - `GET /h5/api/reminders[?all=1]`（pending + paused；`all=1` 仅管理员生效）、`POST /h5/api/reminders`（`{target_userid, due:"2026-12-25T09:00", content, repeat:"daily|weekly|monthly|workdays|"}`，`target_userid` 可为 `@all`）、`POST /h5/api/reminders/{id}`（编辑）、`DELETE /h5/api/reminders/{id}`、`POST /h5/api/reminders/{id}/snooze`（`{minutes}`）、`/pause`、`/resume`
 - `POST /h5/api/send`：立即发送 `{target_userid: "<userid>|@all", content}`；`POST /h5/api/broadcast`：全员通报兼容接口

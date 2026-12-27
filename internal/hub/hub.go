@@ -189,24 +189,75 @@ func (h *Hub) CanBroadcast(userid string) bool {
 	return h.IsAdmin(userid)
 }
 
-// UserName resolves a display name, falling back to the userid.
-func (h *Hub) UserName(ctx context.Context, userid string) string {
+// ListUsers returns WeCom contacts with stored H5 remark names overlaid.
+func (h *Hub) ListUsers(ctx context.Context, force bool) ([]store.User, error) {
 	if h.App == nil {
-		return userid
+		return nil, fmt.Errorf("自建应用未初始化")
 	}
-	users, err := h.App.ListUsers(ctx, false)
+	users, err := h.App.ListUsers(ctx, force)
 	if err != nil {
-		return userid
+		return nil, err
 	}
-	for _, u := range users {
-		if u.UserID == userid {
-			if u.Name != "" {
-				return u.Name
-			}
-			return userid
+	if h.Store != nil {
+		users = h.Store.AttachH5Remarks(users)
+	}
+	return users, nil
+}
+
+// UserName resolves a display name (remark first), falling back to the userid.
+func (h *Hub) UserName(ctx context.Context, userid string) string {
+	userid = strings.TrimSpace(userid)
+	if userid == "" {
+		return ""
+	}
+	var stored *store.H5User
+	if h.Store != nil {
+		stored = h.Store.GetH5User(userid)
+		if stored != nil && strings.TrimSpace(stored.RemarkName) != "" {
+			return strings.TrimSpace(stored.RemarkName)
 		}
 	}
+	if h.App != nil {
+		users, err := h.App.ListUsers(ctx, false)
+		if err == nil {
+			for _, u := range users {
+				if u.UserID == userid {
+					if strings.TrimSpace(u.Name) != "" {
+						return u.Name
+					}
+					break
+				}
+			}
+		}
+	}
+	if stored != nil && strings.TrimSpace(stored.Name) != "" {
+		return stored.Name
+	}
 	return userid
+}
+
+// displayNameWithFallback prefers the current stored display name for snapshots.
+func (h *Hub) displayNameWithFallback(nameMap map[string]string, userid, fallback string) string {
+	if userid == "@all" {
+		return "全员"
+	}
+	if n := strings.TrimSpace(nameMap[userid]); n != "" {
+		return n
+	}
+	if strings.TrimSpace(fallback) != "" {
+		return fallback
+	}
+	if userid == "" {
+		return ""
+	}
+	return userid
+}
+
+func (h *Hub) storedDisplayNames() map[string]string {
+	if h.Store == nil {
+		return map[string]string{}
+	}
+	return h.Store.H5DisplayNames()
 }
 
 // FmtLocal formats a unix timestamp as YYYY-MM-DD HH:MM in the configured timezone.
