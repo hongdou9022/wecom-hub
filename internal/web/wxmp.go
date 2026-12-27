@@ -98,12 +98,12 @@ func (s *Server) wxMPMessage(w http.ResponseWriter, r *http.Request) {
 		case "subscribe":
 			reply = hub.WXMPWelcome
 		case "click":
-			if strings.EqualFold(strings.TrimSpace(in.EventKey), "TODAY_BRIEF") {
+			if strings.EqualFold(strings.TrimSpace(in.EventKey), "HELP") {
 				uid := s.wxMPBoundUser(fromOpenID)
 				if uid == "" {
 					reply = hub.WXMPBindGuide
 				} else {
-					reply = s.Hub.FormatTodayBrief(uid)
+					reply = hub.WXMPSendHelpText
 				}
 			}
 		}

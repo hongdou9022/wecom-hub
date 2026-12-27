@@ -207,7 +207,7 @@ func TestWXMPCallbackVerifyAndCommands(t *testing.T) {
 	if status != 200 || !strings.Contains(raw, "还没有绑定成员账号") || !strings.Contains(raw, "<ToUserName><![CDATA[oUnbound]]>") {
 		t.Fatalf("unbound text status=%d raw=%s", status, raw)
 	}
-	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oUnbound", "CLICK", "TODAY_BRIEF"), xmlHdr)
+	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oUnbound", "CLICK", "HELP"), xmlHdr)
 	if status != 200 || !strings.Contains(raw, "还没有绑定成员账号") {
 		t.Fatalf("unbound click status=%d raw=%s", status, raw)
 	}
@@ -238,7 +238,13 @@ func TestWXMPCallbackVerifyAndCommands(t *testing.T) {
 		t.Fatalf("reminders=%+v", rows)
 	}
 
-	// 今日简报菜单：使用当天提醒生成简报
+	// 帮助菜单：返回各种发送方式
+	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oA", "CLICK", "HELP"), xmlHdr)
+	if status != 200 || !strings.Contains(raw, "发送方式") || !strings.Contains(raw, "企业微信智能机器人") ||
+		!strings.Contains(raw, "小云助手 H5 面板") || !strings.Contains(raw, "发 张三") || !strings.Contains(raw, "通知 明天 9:00 停水") {
+		t.Fatalf("help click status=%d raw=%s", status, raw)
+	}
+	// 「今日」文本指令仍可查看当天个人简报
 	now := e.h.Now()
 	dueToday := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, e.h.Loc)
 	if _, err := e.st.AddReminder(store.AddReminderParams{
@@ -246,9 +252,9 @@ func TestWXMPCallbackVerifyAndCommands(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oA", "CLICK", "TODAY_BRIEF"), xmlHdr)
+	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPTextXML("oA", "今日"), xmlHdr)
 	if status != 200 || !strings.Contains(raw, "每日简报") || !strings.Contains(raw, "今日事项") {
-		t.Fatalf("today brief click status=%d raw=%s", status, raw)
+		t.Fatalf("today brief text status=%d raw=%s", status, raw)
 	}
 	// 关注欢迎语
 	status, _, raw, _ = e.do("POST", wxMPPath(sig, ts, nonce, ""), wxMPEventXML("oNew", "subscribe", ""), xmlHdr)

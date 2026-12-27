@@ -232,7 +232,7 @@ func (s *Service) BuildMenu() (map[string]any, []byte, error) {
 		bindURL := base + "/wx/oauth?next=" + url.QueryEscape("/?view=settings&tab=wx")
 		buttons = []any{
 			map[string]any{"type": "view", "name": name, "url": menuURL},
-			map[string]any{"type": "click", "name": "今日简报", "key": "TODAY_BRIEF"},
+			map[string]any{"type": "click", "name": "帮助", "key": "HELP"},
 			map[string]any{"type": "view", "name": "我的绑定", "url": bindURL},
 		}
 	}

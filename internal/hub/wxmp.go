@@ -34,6 +34,28 @@ const WXMPHelpText = `🤖 小云助手 · 公众号指令
 
 主动提醒由企业微信自建应用推送；公众号只处理对话指令。`
 
+// WXMPSendHelpText is returned by the official-account "帮助" menu and explains all sending methods.
+const WXMPSendHelpText = `📨 小云助手 · 发送方式
+━━━━━━━━━━━━━━
+1️⃣ 企业微信智能机器人
+单聊或群里 @小云助手：
+• 发 张三 今晚不回家吃饭
+• 通知 明天上午停水，请提前储水
+• 通知 明天 9:00 停水（定时全员）
+• 提醒 张三 明天 9:00 交房租
+• 待办 张三 交房租
+
+2️⃣ 小云助手 H5 面板
+点菜单「小云助手」登录 →「发送」页：
+• 选人 / 全员，立即发送或定时发送
+• 可使用常用模板
+
+3️⃣ 微信公众号（当前）
+• 仅支持个人指令：今日 / 提醒 ... / 待办 ... / 天气
+• 发送消息和全员通报请用上面两种方式
+
+提醒、简报、天气等主动通知仍由企业微信自建应用推送。`
+
 // IsWXMPWeatherCommand reports whether text asks for weather (handled asynchronously by the web callback).
 func IsWXMPWeatherCommand(text string) bool {
 	switch strings.TrimSpace(text) {

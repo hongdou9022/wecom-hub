@@ -452,13 +452,13 @@
             <span id="wxDot" class="wx-dot"></span>
             <div>
               <div id="wxStatusTitle" class="settings-row-title">未绑定公众号</div>
-              <div id="wxStatusSub" class="settings-row-sub">绑定后可用公众号对话指令和今日简报</div>
+              <div id="wxStatusSub" class="settings-row-sub">绑定后可用公众号对话指令和帮助菜单</div>
             </div>
           </div>
           <div class="settings-divider"></div>
           <div class="wx-info-row"><span>绑定成员</span><b id="wxMemberName">—</b></div>
           <div class="wx-info-row"><span>绑定时间</span><b id="wxBoundAt">—</b></div>
-          <div class="wx-info-row"><span>可用方式</span><b>对话指令 · 今日简报</b></div>
+          <div class="wx-info-row"><span>可用方式</span><b>对话指令 · 帮助菜单</b></div>
         </div>
         <div id="wxGuideBox">
           <button id="wxGuideBtn" class="primary wx-guide-btn" type="button">打开小云助手公众号</button>
@@ -1376,7 +1376,7 @@
     var bound = !!data.bound;
     $('wxDot').classList.toggle('on', bound);
     $('wxStatusTitle').textContent = bound ? '公众号已绑定' : '未绑定公众号';
-    $('wxStatusSub').textContent = bound ? '已开启公众号自动登录，可使用对话指令和今日简报' : '绑定后可用公众号对话指令和今日简报';
+    $('wxStatusSub').textContent = bound ? '已开启公众号自动登录，可使用对话指令和帮助菜单' : '绑定后可用公众号对话指令和帮助菜单';
     $('wxMemberName').textContent = data.member_name || (state.user && state.user.name) || '—';
     $('wxBoundAt').textContent = bound ? (data.bound_at_text || '已绑定') : '—';
     show($('wxGuideBox'), !bound);

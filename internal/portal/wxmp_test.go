@@ -53,7 +53,7 @@ func TestBuildMenuThreeItemsWithH5Base(t *testing.T) {
 	if b0["type"] != "view" || b0["name"] != "小云助手" || b0["url"] != "https://example.test/wx/oauth" {
 		t.Fatalf("b0=%v", b0)
 	}
-	if b1["type"] != "click" || b1["name"] != "今日简报" || b1["key"] != "TODAY_BRIEF" {
+	if b1["type"] != "click" || b1["name"] != "帮助" || b1["key"] != "HELP" {
 		t.Fatalf("b1=%v", b1)
 	}
 	wantBind := "https://h5.example.test/wx/oauth?next=" + url.QueryEscape("/?view=settings&tab=wx")
